@@ -1621,3 +1621,20 @@ code, kbd, pre, .num { font-family: var(--font-mono); }
   .campus .panel { padding: var(--space-4) var(--space-3); }
   .campus-filter-wide { grid-column: auto; }
 }
+
+/* Connect AI (ConnectAI.jsx): the student's own AI tools */
+.connect-ai { gap: var(--space-3); }
+.connect-students { padding: var(--space-3); border: 1px solid var(--ok); border-radius: var(--radius); background: var(--ok-tint); }
+.connect-students h3 { display: flex; align-items: center; gap: var(--space-2); }
+.connect-students ul { margin: 0; padding-left: 1.2rem; display: grid; gap: var(--space-1); }
+.connect-list { display: grid; gap: var(--space-2); }
+.connect-card { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); }
+.connect-card[data-active="true"] { border-color: var(--accent); }
+.connect-card input[type="radio"] { margin-top: 4px; }
+.connect-body { min-width: 0; flex: 1; }
+.connect-title { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.connect-pill { font-size: 0.8rem; padding: 1px var(--space-2); border-radius: 999px; border: 1px solid var(--rule); color: var(--muted); }
+.connect-pill[data-state="ok"] { color: var(--ok-ink); border-color: var(--ok); background: var(--ok-tint); }
+.connect-pill[data-state="warn"], .connect-pill[data-state="off"] { color: var(--bad-ink); border-color: var(--bad-rule); background: var(--bad-tint); }
+.connect-cmd { display: flex; align-items: center; gap: var(--space-2); padding: 2px 2px 2px var(--space-2); border-radius: var(--radius); background: var(--sunk); }
+.connect-cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: 0.82rem; }

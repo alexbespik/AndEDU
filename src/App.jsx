@@ -117,6 +117,7 @@ export default function App() {
   const [online, setOnline] = useState(true);
   const [toasts, setToasts] = useState([]);
   const [agyCli, setAgyCli] = useState(false);
+  const [harnessName, setHarnessName] = useState(null);  // Connect AI: the tool the assistant uses, or null for Gemini
   const [ideRequest, setIdeRequest] = useState(null); // a practice set asked for in My courses
   const [homePreset, setHomePreset] = useState(null);
   const [progress, setProgress] = useState(null); // streak, daily goal, quests (engage.py)
@@ -142,7 +143,13 @@ export default function App() {
 
   useEffect(() => {
     // the key card is for accounts on this computer (the desktop app turns them on): its state is in /api/auth/me
-    api('/api/status').then((st) => setAgyCli(Boolean(st.agy_cli_enabled))).catch(() => {});
+    const refresh = () => api('/api/status').then((st) => {
+      setAgyCli(Boolean(st.agy_cli_enabled));
+      setHarnessName(st.harness_active && st.harness_active !== 'agy' ? st.harness_name : null);
+    }).catch(() => {});
+    refresh();
+    window.addEventListener('andedu:harness-changed', refresh);
+    return () => window.removeEventListener('andedu:harness-changed', refresh);
   }, []);
   // accounts on this computer: the account's key state, password and auto-lock (also after any change in its menu)
   const refreshAccount = useCallback(() => {
@@ -694,7 +701,7 @@ export default function App() {
         </LoadingPrefs.Provider>
 
         <ErrorBoundary name="assistant">
-        <AgyBridgeDrawer open={panelOpen} onClose={() => setPanelOpen(false)} activeTopicId={viewedTopic?.id} agyCli={agyCli}
+        <AgyBridgeDrawer open={panelOpen} onClose={() => setPanelOpen(false)} activeTopicId={viewedTopic?.id} agyCli={agyCli} harnessName={harnessName}
           courseId={mode === 'course' ? courseId : viewedTopic?.source?.courseId}
           userId={user.id} pendingPrompt={pendingPrompt} onClearPendingPrompt={() => setPendingPrompt(null)} />
         </ErrorBoundary>
