@@ -4,6 +4,8 @@ import Md, { MdInline } from './Md';
 import { api, useAgyEvents } from '../lib/api';
 import { STATUS, StudyHub } from './CoursesHome';
 import LoadingPanel from './LoadingPanel';
+import { gradeStyle } from '../lib/gradeColor';
+import { reportWrong } from '../lib/quizSession';
 
 const LETTERS = 'ABCDEFGH';
 const CLASS_STATUS = {
@@ -192,6 +194,7 @@ function SprintPart({ courseId, seq, part, locked, onCourse }) {
     if (!value.trim() || !Number.isFinite(n)) { setError('Enter a number, e.g. 4.2 or 1.6e-19.'); return; }
     const res = await post('check', { part: part.id, value: n, unit });
     if (res) setResult(res.result);
+    if (res?.result && res.result.correct === false) reportWrong();
   };
   const idBase = `sp-${seq}-${part.id}`;
   return (
@@ -400,7 +403,7 @@ export default function CourseView({ courseId, onOpenTopic, onBack }) {
           )}
         </div>
         <div className="class-actions">
-          {k.score !== null && k.score !== undefined && <span className="num hint">{Math.round(k.score * 100)}%</span>}
+          {k.score !== null && k.score !== undefined && <span className="num hint" style={gradeStyle(k.score * 100)}>{Math.round(k.score * 100)}%</span>}
           <span className={`status ${kc}`}>{k.status === 'generating' && <Loader2 size={12} className="spin" aria-hidden="true" />}{kl}</span>
           {k.status === 'ready' && k.topic_id && (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenTopic(k.topic_id)}>

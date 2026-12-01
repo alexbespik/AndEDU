@@ -9,6 +9,7 @@
    (IDE, sims) read the same tokens through src/theme.js. Rows of controls wrap; nothing overlaps. */
 
 :root {
+  --grade-l: 36%;
   color-scheme: light;
   /* frame */
   --brand: #0b0f0d;
@@ -100,6 +101,7 @@
     --brand-hover: rgba(230, 235, 231, 0.07); --brand-line: rgba(224, 187, 98, 0.4);
     --side-bg: #07140f; --side-ink: #f2f5f3; --side-muted: #8ea49a; --side-hover: rgba(230, 235, 231, 0.05);
     --side-active: #163428; --side-field: rgba(230, 235, 231, 0.06); --side-field-line: rgba(230, 235, 231, 0.18);
+    --grade-l: 62%;
     --accent: #5aae8b; --accent-hover: #6fbf9c; --accent-press: #4a9a79; --accent-tint: #142a21; --accent-tint-2: #1f3d30; --on-accent: #06140e;
     --gold: #e0bb62; --gold-text: #e8c877; --gold-tint: #2a2416; --gold-rule: #5b4b2b; --on-gold: #17110a;
     --paper: #050806; --surface: #0e1411; --sunk: #090e0b; --code-bg: #0b110e;
@@ -111,6 +113,7 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --grade-l: 62%;
   --brand: #000000; --brand-strong: #000000; --brand-ink: #ffffff; --brand-ink-soft: #b9c2bd;
   --brand-hover: rgba(230, 235, 231, 0.07); --brand-line: rgba(224, 187, 98, 0.4);
   --side-bg: #07140f; --side-ink: #f2f5f3; --side-muted: #8ea49a; --side-hover: rgba(230, 235, 231, 0.05);

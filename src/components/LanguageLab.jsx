@@ -7,6 +7,7 @@ import WorkspaceShell from './WorkspaceShell';
 import PronounceTab from './PronounceTab';
 import LanguageRoleplay from './LanguageRoleplay';
 import { ExplainAnswerButton } from './ExplainDialog';
+import { reportWrong } from '../lib/quizSession';
 import { LANGUAGE_RENDER, LANGUAGE_LABEL, LANGUAGE_TYPES, ListenButtons } from '../practice/language';
 import { LANGUAGE_EXTRA_RENDER, LANGUAGE_EXTRA_LABEL } from '../practice/language_extra';
 import { EXTRA_LANGUAGE_TABS } from './language';
@@ -242,6 +243,7 @@ function Session({ items, unitId, title, onExit, onAgain }) {
       reportXp('practice_correct', `lang:${item.id}`).then((r) => r?.xp && setStats((s) => ({ ...s, xp: s.xp + r.xp })));
     } else {
       setStats((s) => ({ ...s, wrong: s.wrong + 1 }));
+      reportWrong();
       bump(item.cardKey, -1);
       markMissed(item.id, true);
       if (!item._again) setMissedItems((m) => [...m, item]);

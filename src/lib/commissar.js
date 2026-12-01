@@ -18,10 +18,12 @@ const ROUGH = {
   3: { rate: 0.8, drive: 30, low: 9, bark: 6 },
 };
 const THROTTLE_MS = 8000;
-// never throttled: the mode switching, every quiz answer (each gets its line; a new one cuts the last), and a quiz's
+// never throttled: the mode switching, every graded answer (quiz, speed round, practice, review: each wrong choice
+// gets its line; a new one cuts the last; reportAnswer in quizSession.js), and a quiz's
 // start, result and walk-out. The same event twice within DEDUPE_MS is one line (React StrictMode mounts effects twice).
 const ALWAYS = new Set(['on', 'off', 'quizPass', 'quizFail', 'quizStart', 'quizWin', 'quizLose', 'desert']);
 const DEDUPE_MS = 1500;
+const ANSWER = new Set(['quizPass', 'quizFail']);
 let lastEvent = { name: '', at: 0 };
 
 const read = (k) => { try { return localStorage.getItem(k) === '1'; } catch { return false; } };
@@ -143,7 +145,8 @@ export function say(event) {
   if (!lines?.length) return false;
   const now = Date.now();
   if (!ALWAYS.has(event) && now - lastSpoken < THROTTLE_MS) return false;
-  if (lastEvent.name === event && now - lastEvent.at < DEDUPE_MS) return false;
+  // answers come from clicks, never effects: two quick misses are two lines (the newer cuts the older)
+  if (!ANSWER.has(event) && lastEvent.name === event && now - lastEvent.at < DEDUPE_MS) return false;
   // leaving one quiz straight into the next: let the walk-out line play instead of cutting it with the next start
   if (event === 'quizStart' && lastEvent.name === 'desert' && now - lastEvent.at < DEDUPE_MS) return false;
   lastEvent = { name: event, at: now };

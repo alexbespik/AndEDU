@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import Md from '../Md';
 import { StoryPlayer, DialogueChat, ScriptMatch, LANGUAGE_EXTRA_RENDER } from '../../practice/language_extra';
+import { reportWrong } from '../../lib/quizSession';
 import { speak, noVoiceHelp, languageName } from '../../lib/speech';
 import { reportXp } from '../../lib/engage';
 import { SCRIPT_IDS, scriptTable, scriptDrill } from './alphabets';
@@ -37,7 +38,7 @@ export function StoriesTab({ topics }) {
       <label className="lx-toggle"><input type="checkbox" checked={listenOnly} onChange={(e) => setListenOnly(e.target.checked)} /> Listen only (hide the text)</label>
       <div className="panel">
         <StoryPlayer key={`${cur.topic.id}:${cur.item.id}`} item={cur.item} listenOnly={listenOnly}
-          onResult={(ok) => ok && reportXp('practice_correct', `lang:${cur.topic.id}:${cur.item.id}`)} />
+          onResult={(ok) => { if (ok) reportXp('practice_correct', `lang:${cur.topic.id}:${cur.item.id}`); else if (ok === false) reportWrong(); }} />
       </div>
     </div>
   );
@@ -72,7 +73,7 @@ export function AlphabetsTab() {
       {drill && (
         <div className="panel stack-sm">
           <strong>{drill.prompt}</strong>
-          <ScriptMatch key={drill.id} item={drill} onResult={(ok) => ok && reportXp('practice_correct', `lang:alphabet:${script}`)} />
+          <ScriptMatch key={drill.id} item={drill} onResult={(ok) => { if (ok) reportXp('practice_correct', `lang:alphabet:${script}`); else if (ok === false) reportWrong(); }} />
         </div>
       )}
     </div>
@@ -139,7 +140,7 @@ export function ConjugationTab({ topics }) {
       )}
       <div className="panel">
         <Body key={`${cur.topic.id}:${cur.item.id}`} item={cur.item}
-          onResult={(ok) => ok && reportXp('practice_correct', `lang:${cur.topic.id}:${cur.item.id}`)} />
+          onResult={(ok) => { if (ok) reportXp('practice_correct', `lang:${cur.topic.id}:${cur.item.id}`); else if (ok === false) reportWrong(); }} />
       </div>
     </div>
   );

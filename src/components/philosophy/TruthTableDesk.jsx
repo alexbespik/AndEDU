@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Check, Eraser } from 'lucide-react';
 import { logicCheck, tf, rowText } from './engine';
+import { reportWrong } from '../../lib/quizSession';
 import '../../styles/philosophy.css';
 
 const SYMBOLS = ['¬', '∧', '∨', '→', '↔', '⊥', '(', ')'];
@@ -104,7 +105,7 @@ export default function TruthTableDesk() {
               <label className="phx-check"><input type="checkbox" checked={practice} onChange={(e) => { setPractice(e.target.checked); setGuess({}); setChecked(false); }} /> Fill the cells myself</label>
               {practice && (
                 <>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setChecked(true)}><Check size={14} aria-hidden="true" /> Check my cells</button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setChecked(true); if (right < total) reportWrong(); }}><Check size={14} aria-hidden="true" /> Check my cells</button>
                   <button type="button" className="btn btn-quiet btn-sm" onClick={() => { setGuess({}); setChecked(false); }}><Eraser size={14} aria-hidden="true" /> Clear</button>
                 </>
               )}

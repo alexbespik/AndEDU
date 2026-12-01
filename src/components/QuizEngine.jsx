@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, XCircle, Lightbulb, ArrowRight, RotateCcw, Flame } from 'lucide-react';
 import Md, { MdInline } from './Md';
 import { api } from '../lib/api';
+import { gradeStyle } from '../lib/gradeColor';
 import { emitRewards } from '../lib/engage';
-import { quizSession, WIN_PCT } from '../lib/quizSession';
+import { quizSession, reportAnswer, WIN_PCT } from '../lib/quizSession';
 
 /** Older agy topics stored the answer as `correct`; the documented key is `correctAnswer`. */
 export function answerIndex(q) {
@@ -90,7 +91,7 @@ export default function QuizEngine({ quiz = [], topicId, userId, onAnswer, onAsk
     unfinished.current = true;
     setCombo((c) => (isCorrect ? c + 1 : 0));
     const record = { userId, topicId, questionId: q.id ?? idx, selected, isCorrect };
-    window.dispatchEvent(new CustomEvent('andedu:quiz', { detail: { correct: isCorrect } }));
+    reportAnswer(isCorrect);
     if (onAnswer) onAnswer(record);
     else api('/api/quiz/submit', { method: 'POST', body: record }).then((r) => emitRewards(r?.rewards)).catch(() => {});
   };
@@ -121,7 +122,7 @@ export default function QuizEngine({ quiz = [], topicId, userId, onAnswer, onAsk
     return (
       <section className="panel stack" aria-live="polite">
         <h2>{title} complete</h2>
-        <p className="score num">{pct}%</p>
+        <p className="score num" style={gradeStyle(pct)}>{pct}%</p>
         <p>{right} of {questions.length} correct. {pct >= WIN_PCT ? 'Solid. Move on to the next class.' : 'Review the explanations, then try it again.'}</p>
         <div className="btn-row">
           <button type="button" className="btn btn-secondary" onClick={restart}><RotateCcw size={16} aria-hidden="true" /> Retake</button>
