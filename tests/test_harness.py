@@ -76,6 +76,13 @@ class RunArgs(unittest.TestCase):
             self.assertNotIn(k, env)
         self.assertEqual(env["OPENAI_API_KEY"], "o")  # the tool's own key may be how it signs in
 
+    def test_child_path_finds_tools_outside_a_bare_path(self):
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+            path = harness.child_env("/opt/tools/codex")["PATH"].split(os.pathsep)
+        self.assertEqual(path[0], "/opt/tools")
+        self.assertIn("/opt/homebrew/bin", path)
+        self.assertIn("/usr/bin", path)
+
     def test_login_command_is_fixed(self):
         self.assertEqual(harness.login_command("claude"), "claude auth login --console")
         self.assertEqual(harness.login_command("codex"), "codex login")
@@ -132,6 +139,18 @@ class Api(unittest.TestCase):
         self.assertIsNone(server.harness_active())
         self.assertFalse(server.harness_fallback_allowed())
         server.AUTH_REQUIRED = False
+
+    def test_desktop_accounts_admin_only(self):
+        server.save_json_file(server.HARNESS_STATE, {"active": "codex"})
+        with mock.patch.object(server, "local_mode", return_value=True), mock.patch.object(server, "scoped", return_value=True):
+            with mock.patch.object(server, "is_admin", return_value=True):
+                self.assertEqual(server.harness_active(), "codex")
+                server._harness_local_only()  # no exception
+            with mock.patch.object(server, "is_admin", return_value=False):
+                self.assertIsNone(server.harness_active())
+                with self.assertRaises(server.HTTPException) as cm:
+                    server._harness_local_only()
+                self.assertEqual(cm.exception.status_code, 403)
 
     def test_assistant_answers_through_the_chosen_tool(self):
         self.c.put("/api/harness/active", json={"id": "codex"})

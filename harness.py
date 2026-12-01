@@ -97,15 +97,28 @@ def find_bin(pid: str) -> Optional[str]:
         found = shutil.which(name)
         if found:
             return found
-    for p in spec["paths"]:
+    for p in spec["paths"] + [str(Path(d) / n) for d in extra_bin_dirs() for n in spec["bins"]]:
         path = Path(p).expanduser()
         if path.exists():
             return str(path)
     return None
 
 
-def child_env() -> Dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k not in SECRET_ENV and not k.startswith("SCIEDU_")}
+# Where installers put the tools. The desktop app starts its server with a bare PATH, so look here too, and give
+# the tool a PATH with them (npm-installed tools start with "#!/usr/bin/env node").
+EXTRA_BIN_DIRS = ["/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.npm-global/bin", "~/.volta/bin",
+                  "~/.bun/bin", "~/.claude/local"]
+
+
+def extra_bin_dirs() -> List[str]:
+    return [str(Path(d).expanduser()) for d in EXTRA_BIN_DIRS]
+
+
+def child_env(tool_path: Optional[str] = None) -> Dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV and not k.startswith("SCIEDU_")}
+    dirs = ([str(Path(tool_path).parent)] if tool_path else []) + env.get("PATH", "").split(os.pathsep) + extra_bin_dirs()
+    env["PATH"] = os.pathsep.join(dict.fromkeys(d for d in dirs if d))
+    return env
 
 
 def _argv(pid: str, cmd: List[str]) -> Optional[List[str]]:
@@ -150,7 +163,7 @@ async def _run(argv: List[str], stdin: Optional[str] = None, timeout: float = ST
                cwd: Optional[str] = None) -> Dict[str, Any]:
     try:
         proc = await asyncio.create_subprocess_exec(
-            *argv, cwd=cwd, env=child_env(),
+            *argv, cwd=cwd, env=child_env(argv[0]),
             stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     except OSError as e:

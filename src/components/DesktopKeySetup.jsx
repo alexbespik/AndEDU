@@ -130,6 +130,10 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
               German and history units work without one. {getKey}
             </p>
           )}
+          {view === 'missing' && (
+            <p className="desktop-key-note">No key? The admin account can sign in with an AI account instead (agy with a
+              free Google student plan, Codex, Copilot or Claude Code): press Later, then account menu &gt; Connect AI.</p>
+          )}
           <form onSubmit={save}>
             <input
               className="input"

@@ -7892,6 +7892,10 @@ def harness_choice() -> Optional[str]:
     return "agy" if os.environ.get("AGY_CLI") == "1" else None
 
 def harness_active() -> Optional[str]:
+    """Off with server accounts. In the desktop app (accounts on this computer) only the admin account, the computer's
+    owner whose sign-ins the tools hold, uses it; other accounts on the computer never run on the owner's plan."""
+    if local_mode():
+        return harness_choice() if is_admin() else None
     return None if scoped() else harness_choice()
 
 def harness_runs_left() -> int:
@@ -7917,7 +7921,9 @@ def agy_cli_allowed() -> bool:
     return harness_active() == "agy" and (find_agy_bin() is not None)
 
 def agy_fallback_allowed() -> bool:
-    return not scoped() and os.environ.get("SCIEDU_AGY_FALLBACK", "1") != "0" and (find_agy_bin() is not None)
+    # the desktop admin who connected agy (Connect AI) gets it as the generation fallback too
+    return ((not scoped() or (local_mode() and harness_active() == "agy"))
+            and os.environ.get("SCIEDU_AGY_FALLBACK", "1") != "0" and (find_agy_bin() is not None))
 
 AGY_FALLBACK_DAILY_RUNS = int(os.environ.get("AGY_FALLBACK_DAILY_RUNS", "100"))
 _agy_fallback_runs = {"day": "", "used": 0}
@@ -8429,6 +8435,12 @@ class HarnessActiveModel(BaseModel):
     id: Optional[str] = None
 
 def _harness_local_only():
+    """No accounts: open. Desktop accounts: the admin account only (the tools sign in as the computer's user).
+    Server accounts: 404."""
+    if local_mode():
+        if not is_admin():
+            raise HTTPException(status_code=403, detail="Only the admin account of this computer can connect AI tools.")
+        return
     if scoped():
         raise HTTPException(status_code=404, detail="Not found")
 

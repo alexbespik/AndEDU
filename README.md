@@ -23,7 +23,7 @@ Started at &hacks (best Gemini API usage); continued from the original &EDU.
 - [Workspaces](#workspaces)
 - [Quick start](#quick-start)
 - [Use your own AI account (no API key)](#use-your-own-ai-account-no-api-key)
-- [Desktop app (macOS, v0.1.0)](#desktop-app-macos-and-linux-v010)
+- [Desktop app (macOS, v0.2.0)](#desktop-app-macos-and-linux-v020)
 - [Host it for a class or a university](#host-it-for-a-class-or-a-university)
 - [For coding agents](#for-coding-agents)
 - [Tests](#tests)
@@ -124,13 +124,13 @@ servers. The full guide, with each company's rules: [`docs/CONNECT_AI.md`](docs/
 
 </details>
 
-## Desktop app (macOS and Linux, v0.1.0)
+## Desktop app (macOS and Linux, v0.2.0)
 An early desktop build for your own computer: one app with its own Python inside, so nothing else needs installing.
 macOS 12 or later has one build for Apple Silicon (`arm64`) and one for Intel Macs (`x64`); Linux has `x64` and `arm64`
 builds (see [Linux](#linux) below). Windows is not supported.
 
 **First launch (macOS).** The app has no Apple Developer ID signature yet, so macOS blocks it the first time.
-1. Unzip `SciEdu-Studio-0.1.0-<arch>.zip` (or open the `.dmg`) and move **SciEdu Studio** to Applications.
+1. Unzip `SciEdu-Studio-0.2.0-<arch>.zip` (or open the `.dmg`) and move **SciEdu Studio** to Applications.
 2. Open it once. When macOS says it cannot verify the developer, go to System Settings > Privacy & Security
    and choose **Open Anyway**.
 3. Paste your own Gemini API key in the card that appears ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)).
@@ -141,17 +141,19 @@ builds (see [Linux](#linux) below). Windows is not supported.
 
 **Where things are.** Your data: `~/Library/Application Support/SciEdu Studio/` on macOS, `~/.config/SciEdu Studio/` on Linux (`content/` holds lessons and the
 database, `logs/backend.log` the server log, `secrets/` the encrypted key). Deleting that folder resets the app.
-The app's server listens only on `127.0.0.1` (a port from 38090-38190, kept between launches). The agy assistant,
-ElevenLabs audio and the MCP server are off in the desktop app. The IDE's code runner runs your code with your own
+The app's server listens only on `127.0.0.1` (a port from 38090-38190, kept between launches). **Connect AI** works in the
+desktop app for the computer's admin account (account menu > Connect AI): sign in to agy, Codex, Copilot or Claude Code
+(Console) with each tool's own browser sign-in, and use it without a Gemini key; other accounts on the computer keep
+their own Gemini key. ElevenLabs audio and the MCP server are off in the desktop app. The IDE's code runner runs your code with your own
 user permissions, as it does in the web version. The window's content security policy still allows `eval`, which the in-browser
 Python runner (Pyodide) needs.
 
 ### Linux
 Needs glibc 2.28 or later (Ubuntu 20.04, Debian 10, Fedora 29, RHEL 8 or newer). Two downloads per architecture:
-an AppImage (`SciEdu-Studio-0.1.0-linux-x86_64.AppImage`, `...-linux-arm64.AppImage`) and a tar.gz
-(`SciEdu-Studio-0.1.0-linux-x64.tar.gz`, `...-linux-arm64.tar.gz`). The Linux builds are made on a Mac and have not yet been
+an AppImage (`SciEdu-Studio-0.2.0-linux-x86_64.AppImage`, `...-linux-arm64.AppImage`) and a tar.gz
+(`SciEdu-Studio-0.2.0-linux-x64.tar.gz`, `...-linux-arm64.tar.gz`). The Linux builds are made on a Mac and have not yet been
 tried on a real Linux desktop; reports are welcome.
-- **AppImage:** `chmod +x SciEdu-Studio-0.1.0-linux-x86_64.AppImage`, then run it. It uses the static AppImage runtime,
+- **AppImage:** `chmod +x SciEdu-Studio-0.2.0-linux-x86_64.AppImage`, then run it. It uses the static AppImage runtime,
   so `libfuse2` is not needed; where FUSE is missing entirely (some containers), run it with `--appimage-extract-and-run`.
 - **tar.gz:** unpack it and run `./sciedu-studio`.
 - **API key:** stored with the system keyring (GNOME Keyring or KWallet, through Electron `safeStorage`). Without one
@@ -178,8 +180,8 @@ tried on a real Linux desktop; reports are welcome.
 npm install
 npm run desktop:stage      # frontend build, bundled Python 3.14 (checksum-pinned) + locked wheels for every target
                            # (mac-arm64 mac-x64 linux-x64 linux-arm64; pass some of them to stage fewer)
-npm run desktop:dist       # dist-electron/SciEdu-Studio-0.1.0-{arm64,x64}.{dmg,zip}
-npm run desktop:dist:linux # dist-electron/SciEdu-Studio-0.1.0-linux-{x86_64,arm64}.AppImage, -linux-{x64,arm64}.tar.gz
+npm run desktop:dist       # dist-electron/SciEdu-Studio-0.2.0-{arm64,x64}.{dmg,zip}
+npm run desktop:dist:linux # dist-electron/SciEdu-Studio-0.2.0-linux-{x86_64,arm64}.AppImage, -linux-{x64,arm64}.tar.gz
 npm run desktop:dev        # or: run the shell against the repo's .venv (data in ~/Library/Application Support/andedu-lab, not seeded)
 ```
 Locks: `desktop/requirements-<target>.lock` (`uv pip compile ... --generate-hashes`; Linux wheels are manylinux_2_28 or

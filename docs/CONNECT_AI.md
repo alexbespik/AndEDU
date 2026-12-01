@@ -30,7 +30,7 @@ in through its own browser page (OAuth). &.edu never sees your password or token
 
 - **Only on your own computer, only for yourself.** A Google, ChatGPT or GitHub plan belongs to one person.
   Don't share a sign-in, and never connect a tool on a server that other people use. &.edu enforces this: Connect AI
-  is off whenever accounts are on (`SCIEDU_AUTH=1`, or the desktop app's accounts).
+  is off on a server with accounts (`SCIEDU_AUTH=1`). In the desktop app, only the computer's admin account uses it.
 - **Claude:** Anthropic does not allow other apps to use a Claude Pro or Max subscription. &.edu therefore uses Claude
   Code only when it is signed in with an **Anthropic Console** account (pay per use) or has `ANTHROPIC_API_KEY` set.
   If you are signed in with a Claude subscription, the card says so and &.edu does not use it.
@@ -46,6 +46,10 @@ in through its own browser page (OAuth). &.edu never sees your password or token
 
 ### 1. Run &.edu on your computer
 Follow the [Quick start](../README.md#quick-start). You can leave out the Gemini key line if you will use a connected tool.
+
+**Desktop app (0.2.0 and later):** Connect AI is in the account menu of the computer's **admin account** (the first
+account made on the computer). The tools sign in as your computer user, so other accounts on the same computer don't
+use them and keep their own Gemini key. On the key card, press **Later**, then open Connect AI.
 
 ### 2. Install one tool
 Copy one command into a terminal. The Connect AI dialog shows the right command for your system.
@@ -104,4 +108,5 @@ with `use` takes priority. `AGY_CLI=1` still works and means `SCIEDU_HARNESS=agy
 | Claude: "Signed in with a Claude subscription" | Press **Sign in again**, which runs `claude auth login --console`, or set `ANTHROPIC_API_KEY`. |
 | Antigravity keeps sending you to the browser | Run `agy` once in a terminal and finish the sign-in there. Headless runs use the saved sign-in. |
 | The assistant still says "Powered by Gemini" | The tool is capped for today, busy, or failed. See the backend log (`[HARNESS]` or `[AGY RUNNER]` lines). |
-| Connect AI is missing from the menu | Accounts are on (a shared server or the desktop app). By design, Connect AI is only available in the single-user local version. |
+| Connect AI is missing from the menu | In the desktop app, only the admin account has it. On a server with accounts (`SCIEDU_AUTH=1`) it is off by design. |
+| Desktop app: "Not installed" | The app looks in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.npm-global/bin`, `~/.volta/bin` and `~/.bun/bin`. A tool installed elsewhere isn't found yet. |
