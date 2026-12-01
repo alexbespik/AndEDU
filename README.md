@@ -22,6 +22,7 @@ Started at &hacks (best Gemini API usage); continued from the original &EDU.
 - [What it does](#what-it-does)
 - [Workspaces](#workspaces)
 - [Quick start](#quick-start)
+- [Use your own AI account (no API key)](#use-your-own-ai-account-no-api-key)
 - [Desktop app (macOS, v0.1.0)](#desktop-app-macos-and-linux-v010)
 - [Host it for a class or a university](#host-it-for-a-class-or-a-university)
 - [For coding agents](#for-coding-agents)
@@ -87,6 +88,23 @@ scripts/start.sh   # backend on 127.0.0.1:8090, app on http://localhost:5173
 
 Sign in with a name, choose **New course**, add files and a goal.
 
+No Gemini key? Sign in with an AI account you already have instead (see the next section).
+
+## Use your own AI account (no API key)
+
+> [!TIP]
+> **Students:** claim the free Google AI student plan at [gemini.google/students](https://gemini.google/students/)
+> (until Dec 31, 2026; use a personal Gmail, not your school account), or free GitHub Copilot through
+> [GitHub Education](https://education.github.com/pack). Then connect it below.
+
+&.edu can run the AI tools on your own computer, each signed in with its own browser sign-in (OAuth):
+**Google Antigravity** (`agy`), **OpenAI Codex CLI**, **GitHub Copilot CLI**, and **Claude Code** (Anthropic Console
+accounts only). Open the account menu, choose **Connect AI…**, press **Sign in** on a tool, then pick it. &.edu never
+sees your token. From a terminal: `python3 scripts/connect_ai.py`.
+
+This is for **personal use on your own computer only**: plans belong to one person, so Connect AI is off on shared
+servers. The full guide, with each company's rules: [`docs/CONNECT_AI.md`](docs/CONNECT_AI.md).
+
 > [!NOTE]
 > After you change backend code, restart the backend. A server that is already running keeps the old code.
 
@@ -100,7 +118,9 @@ Sign in with a name, choose **New course**, add files and a goal.
 | `SCIEDU_GROUNDED_CHECKS=0` | Turn off Google Search grounding when answer keys are checked |
 | `SCIEDU_DAILY_MODEL_CALLS` | Gemini requests per day across all features (default 400) |
 | `SCIEDU_ELEVENLABS=1` | ElevenLabs audio in Languages and narration (needs a server key; daily character budgets apply) |
-| `AGY_CLI=1` | Route the in-app assistant through the Antigravity CLI (see [`AGENTS.md`](AGENTS.md)) |
+| `AGY_CLI=1` | Route the in-app assistant through the Antigravity CLI (same as `SCIEDU_HARNESS=agy`) |
+| `SCIEDU_HARNESS` | `agy`, `codex`, `copilot` or `claude`: the tool the assistant uses ([`docs/CONNECT_AI.md`](docs/CONNECT_AI.md)); the Connect AI dialog overrides it |
+| `SCIEDU_HARNESS_DAILY_RUNS` | Runs per day for Codex, Copilot or Claude Code (default 100) |
 
 </details>
 

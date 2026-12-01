@@ -5,6 +5,7 @@ import PenguinShadow from './PenguinShadow';
 import { api, uploadFiles, useAgyEvents, loadProfile } from '../lib/api';
 import { confirmGeminiUpload, handleUploadConsentError } from '../lib/consent';
 import { disambiguateFile } from '../lib/files';
+import { getState } from '../lib/commissar';
 
 export const EXPLANATION_LEVELS = [
   { level: 0, title: 'ELI5' },
@@ -47,7 +48,7 @@ function CodeProposal({ proposal }) {
 }
 
 /** AGY companion: its own column on wide screens, a sheet over the page on narrow ones. */
-export default function AgyBridgeDrawer({ open, onClose, activeTopicId, courseId, agyCli = false, pendingPrompt = null, onClearPendingPrompt = null, userId = null }) {
+export default function AgyBridgeDrawer({ open, onClose, activeTopicId, courseId, agyCli = false, harnessName = null, pendingPrompt = null, onClearPendingPrompt = null, userId = null }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -144,6 +145,7 @@ export default function AgyBridgeDrawer({ open, onClose, activeTopicId, courseId
           userId: userId || loadProfile()?.id || undefined,
           level: activeLevel,
           history: historyPayload,
+          ...(getState().enabled ? { style: 'commissar' } : {}),
         },
       });
     } catch (e) {
@@ -214,7 +216,8 @@ export default function AgyBridgeDrawer({ open, onClose, activeTopicId, courseId
           <div>
             <h2>{agyCli ? 'AGY assistant' : 'Assistant'}</h2>
             <p className="hint" style={{ fontSize: '0.8rem' }}>
-              {agyCli ? 'Antigravity CLI on this machine, Gemini when it is busy or capped' : 'Powered by Gemini'}
+              {agyCli ? 'Antigravity CLI on this machine, Gemini when it is busy or capped'
+                : harnessName ? harnessName + ' on this machine, Gemini when it is busy or capped' : 'Powered by Gemini'}
             </p>
           </div>
           <button type="button" className="btn btn-quiet btn-sm btn-icon" onClick={onClose} aria-label="Close AGY"><X size={16} /></button>

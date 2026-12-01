@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, KeyRound, Lock, LogOut, ShieldCheck, Users, Wifi, WifiOff } from 'lucide-react';
+import { ChevronDown, KeyRound, Lock, LogOut, Plug, ShieldCheck, Users, Wifi, WifiOff } from 'lucide-react';
 import ThemeSwitch from './ThemeSwitch';
 import { PrivacyDialog } from './PrivacyCenter';
 import LocalAccountsDialog from './LocalAccountsDialog';
+import ConnectAI from './ConnectAI';
 import { api } from '../lib/api';
 
 /** One button for the account: name, theme, connection and sign out live in its menu. */
@@ -10,6 +11,7 @@ export default function AccountMenu({ user, online, onSignOut }) {
   const [open, setOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);  // the admin's accounts on this computer
+  const [connectOpen, setConnectOpen] = useState(false);  // Connect AI: personal computers without accounts only
   // the saved profile is only {id, name}, so the account type comes from the server
   const [authRequired, setAuthRequired] = useState(null);
   const wrap = useRef(null);
@@ -189,6 +191,11 @@ export default function AccountMenu({ user, online, onSignOut }) {
               <Users size={15} aria-hidden="true" /> Accounts on this computer…
             </button>
           )}
+          {!local && authRequired === false && !window.sciedu?.isDesktop && (
+            <button type="button" role="menuitem" className="account-item" onClick={() => { setOpen(false); setConnectOpen(true); }}>
+              <Plug size={15} aria-hidden="true" /> Connect AI (agy, Codex, Copilot)…
+            </button>
+          )}
           <button type="button" role="menuitem" className="account-item" onClick={() => { setOpen(false); setPrivacyOpen(true); }}>
             <ShieldCheck size={15} aria-hidden="true" /> Privacy and your data…
           </button>
@@ -198,6 +205,7 @@ export default function AccountMenu({ user, online, onSignOut }) {
         </div>
       )}
       <PrivacyDialog open={privacyOpen} onClose={() => setPrivacyOpen(false)} user={user} returnFocus={btn} />
+      <ConnectAI open={connectOpen} onClose={() => setConnectOpen(false)} returnFocus={btn} />
       {local && (
         <LocalAccountsDialog open={accountsOpen} onClose={() => setAccountsOpen(false)} user={user}
           hasPassword={Boolean(me?.hasPassword)} returnFocus={btn} />

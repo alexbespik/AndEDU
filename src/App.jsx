@@ -8,7 +8,7 @@ import CourseView from './components/CourseView';
 import ReviewSession from './components/ReviewSession';
 import DesktopKeySetup from './components/DesktopKeySetup';
 import RewardLayer, { StreakChip } from './components/Rewards';
-import { BookOpen, FlaskConical, Compass } from 'lucide-react';
+import { BookOpen, FlaskConical, Compass, Wrench } from 'lucide-react';
 import { TuxIcon } from './components/PenguinShadow';
 import { api, useAgyEvents, loadProfile, saveProfile, setToken } from './lib/api';
 import LoadingPanel from './components/LoadingPanel';
@@ -17,6 +17,17 @@ import CampusGlance from './components/campus/CampusGlance';
 import { campusPath, useCampusFetch } from './components/campus/format';
 import { LoadingPrefs, quotesEnabled } from './lib/quotes';
 import { SUBJECT_MODES } from './lib/workspaces';
+import CommissarConsole from './components/CommissarConsole';
+import CommissarChip from './components/CommissarChip';
+import { useCommissarEvents } from './lib/useCommissarEvents';
+
+import { KIT_TOOLS, STEM_KITS, STEM_KIT_LABEL } from './components/kits';
+
+// Workspaces an assistant event may open: each renders without extra state ('course' and 'class' need a course or a
+// class, so they are opened by id, never by a bare mode). Anything else is ignored instead of leaving a blank page.
+const MODE_ALIASES = { lab: 'physics', ide: 'code', it: 'code', courses: 'home' };
+const OPENABLE_MODES = new Set(['home', 'physics', 'code', 'math', 'advisor', 'campus', 'review', ...SUBJECT_MODES]);
+const openableMode = (m) => { const k = MODE_ALIASES[m] || m; return OPENABLE_MODES.has(k) ? k : null; };
 
 // The lesson viewer, the IDE and the workspaces load on demand
 const TopicViewer = lazy(() => import('./components/TopicViewer'));
@@ -96,7 +107,9 @@ export default function App() {
   const campusUnread = user && campusNotify ? (campusAlerts.data?.unread_count || 0) : 0;
   const [topics, setTopics] = useState([]);
   const [selectedTopicId, setSelectedTopicId] = useState(DEFAULT_TOPIC_ID);
-  const [labView, setLabView] = useState('lesson'); // lesson | chem (the Chemistry kit)
+  const [labView, setLabView] = useState('lesson'); // lesson | chem (the Chemistry kit) | tools (STEM kit tools)
+  const [toolsKind, setToolsKind] = useState('ee');
+  const [exerciseId, setExerciseId] = useState(null); // a code-class lesson opened in the normal lesson view from the IDE
   const [activeTab, setActiveTab] = useState('theory');
   const [liveSimConfig, setLiveSimConfig] = useState(null);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -104,9 +117,11 @@ export default function App() {
   const [online, setOnline] = useState(true);
   const [toasts, setToasts] = useState([]);
   const [agyCli, setAgyCli] = useState(false);
+  const [harnessName, setHarnessName] = useState(null);  // Connect AI: the tool the assistant uses, or null for Gemini
   const [ideRequest, setIdeRequest] = useState(null); // a practice set asked for in My courses
   const [homePreset, setHomePreset] = useState(null);
   const [progress, setProgress] = useState(null); // streak, daily goal, quests (engage.py)
+  useCommissarEvents({ mode, progress });
   const [workspaceTab, setWorkspaceTab] = useState(null);  // {tab, at} for History/Languages, sent by MCP tools
   const [mathPush, setMathPush] = useState(null);  // functions or a widget sent by the assistant / MCP tools
   const [pendingPrompt, setPendingPrompt] = useState(null);
@@ -128,7 +143,13 @@ export default function App() {
 
   useEffect(() => {
     // the key card is for accounts on this computer (the desktop app turns them on): its state is in /api/auth/me
-    api('/api/status').then((st) => setAgyCli(Boolean(st.agy_cli_enabled))).catch(() => {});
+    const refresh = () => api('/api/status').then((st) => {
+      setAgyCli(Boolean(st.agy_cli_enabled));
+      setHarnessName(st.harness_active && st.harness_active !== 'agy' ? st.harness_name : null);
+    }).catch(() => {});
+    refresh();
+    window.addEventListener('andedu:harness-changed', refresh);
+    return () => window.removeEventListener('andedu:harness-changed', refresh);
   }, []);
   // accounts on this computer: the account's key state, password and auto-lock (also after any change in its menu)
   const refreshAccount = useCallback(() => {
@@ -226,6 +247,7 @@ export default function App() {
       }
     }
     setActiveTab(tab);
+    setExerciseId(null);
     const ws = workspaceOf(t);
     if (ws === 'math' || SUBJECT_MODES.includes(ws)) { setClassTopicId(t.id); setMode(ws); }  // library lessons too
     else if (ws === 'code') { setClassTopicId(t.id); setMode('class'); }
@@ -234,7 +256,7 @@ export default function App() {
 
   const labTopics = topics.filter((t) => workspaceOf(t) === 'lab');
   const mathTopics = topics.filter((t) => t.source?.courseId && workspaceOf(t) === 'math');
-  const activeTopic = labTopics.find((t) => t.id === selectedTopicId) || labTopics[0];
+  const activeTopic = (exerciseId && topics.find((t) => t.id === exerciseId)) || labTopics.find((t) => t.id === selectedTopicId) || labTopics[0];
   const classTopic = topics.find((t) => t.id === classTopicId) || null;
   const mathClass = classTopic && workspaceOf(classTopic) === 'math' ? classTopic : null;
   const subjectClass = classTopic && workspaceOf(classTopic) === mode ? classTopic : null;
@@ -280,12 +302,13 @@ export default function App() {
               onConfirm: () => openTopic(p.topicId, targetTab),
             });
           }
-        } else if (p.mode && mode !== p.mode) {
+        } else if (openableMode(p.mode) && mode !== openableMode(p.mode)) {
+          const target = openableMode(p.mode);
           setPendingNav({
-            id: `mode-${p.mode}-${evt.seq || Date.now()}`,
-            message: `AGY recommends switching to ${p.mode} mode.`,
+            id: `mode-${target}-${evt.seq || Date.now()}`,
+            message: `AGY recommends switching to ${target} mode.`,
             actionLabel: 'Switch mode',
-            onConfirm: () => setMode(p.mode),
+            onConfirm: () => setMode(target),
           });
         }
         break;
@@ -331,16 +354,18 @@ export default function App() {
         break;
       }
       case 'SWITCH_STUDIO_MODE': {
-        const needsModeChange = p.mode && mode !== p.mode;
+        if (p.mode && !openableMode(p.mode)) break;  // an unknown workspace would leave the page blank
+        const target = p.mode ? openableMode(p.mode) : null;
+        const needsModeChange = target && mode !== target;
         const needsTabChange = p.tab && workspaceTab?.tab !== p.tab;
         if (needsModeChange || needsTabChange) {
           setPendingNav({
-            id: `studio-${p.mode || ''}-${evt.seq || Date.now()}`,
-            message: `AGY recommends switching to ${p.mode || 'workspace'}${p.tab ? ` (${p.tab})` : ''}.`,
+            id: `studio-${target || ''}-${evt.seq || Date.now()}`,
+            message: `AGY recommends switching to ${target || 'workspace'}${p.tab ? ` (${p.tab})` : ''}.`,
             actionLabel: 'Switch now',
             onConfirm: () => {
-              if (p.mode) setMode(p.mode);
-              if (p.tab) setWorkspaceTab({ ...p, tab: p.tab, mode: p.sessionMode || p.mode, unitId: p.unitId, at: evt.seq });
+              if (target) setMode(target);
+              if (p.tab) setWorkspaceTab({ ...p, tab: p.tab, mode: p.sessionMode || target, unitId: p.unitId, at: evt.seq });
             },
           });
         }
@@ -493,9 +518,13 @@ export default function App() {
       clearInterval(timer);
     };
   }, [idleMin, lockNow, user?.name]);
+  // leaving the Lab drops the lesson opened from the IDE and returns the Lab to its lesson view
+  useEffect(() => { if (mode !== 'physics') { setExerciseId(null); setLabView('lesson'); } }, [mode]);
   const switchMode = (m) => { setMode(m); if (m === 'home') setCourseId(null); };
   const openCampus = (tab = 'now') => { setCampusTab(tab); setMode('campus'); };
   const openCourse = (id) => { setCourseId(id); setMode('course'); };
+  const openStemTools = (k) => { setToolsKind(k); setLabView('tools'); setMode('physics'); };
+  const openExercises = (id) => { setExerciseId(id); setActiveTab('practice'); setLabView('lesson'); setMode('physics'); };
 
   if (!user) return <LoginPage key={resume?.id || 'signin'} onSignedIn={signIn} resume={resume} notice={lockNotice} />;
 
@@ -528,6 +557,8 @@ export default function App() {
         onOpenTopics={() => setSidebarOpen(true)}
         badges={{ campus: campusUnread }}
         streakChip={(
+          <>
+          <CommissarChip />
           <StreakChip
             progress={progress}
             onOpen={() => {
@@ -540,6 +571,7 @@ export default function App() {
               });
             }}
           />
+          </>
         )}
       />
 
@@ -552,7 +584,7 @@ export default function App() {
         <LoadingPrefs.Provider value={quotesEnabled(progress) ? QUOTES_ON : QUOTES_OFF}>
         <main className="main" id="main">
           {/* one broken view must not blank the app; the key clears the error when the workspace changes */}
-          <ErrorBoundary key={`${mode}:${courseId || ''}`}>
+          <ErrorBoundary key={`${mode}:${courseId || ''}`} name={mode}>
           {mode === 'home' && (
             <CoursesHome user={user} onOpenCourse={openCourse} initialPreset={homePreset}
               progress={progress} onProgress={setProgress} onOpenTopic={(id) => openTopic(id)} onReview={() => setMode('review')}
@@ -599,8 +631,34 @@ export default function App() {
                   aria-pressed={labView === 'chem'} onClick={() => setLabView('chem')}>
                   <FlaskConical size={14} aria-hidden="true" /> Chemistry kit
                 </button>
+                <button type="button" className={`btn btn-sm ${labView === 'tools' ? 'btn-secondary' : 'btn-quiet'}`}
+                  aria-pressed={labView === 'tools'} onClick={() => setLabView('tools')}>
+                  <Wrench size={14} aria-hidden="true" /> STEM tools
+                </button>
               </div>
-              {labView === 'chem' ? (
+              {labView === 'tools' ? (
+                <section aria-labelledby="stem-tools-title">
+                  <header className="page-head">
+                    <div>
+                      <h1 id="stem-tools-title">STEM tools</h1>
+                      <p>Calculators and visualizers for the circuits, machine learning, systems, statistics and bioinformatics kits. Nothing here uses a model or costs anything.</p>
+                    </div>
+                  </header>
+                  <div className="kt-tabs" role="radiogroup" aria-label="Kit">
+                    {STEM_KITS.map((k) => (
+                      <button key={k} type="button" role="radio" aria-checked={toolsKind === k} className="kt-seg" onClick={() => setToolsKind(k)}>{STEM_KIT_LABEL[k]}</button>
+                    ))}
+                  </div>
+                  {(() => {
+                    const Desk = KIT_TOOLS[toolsKind];
+                    return (
+                      <ErrorBoundary key={toolsKind}>
+                        <Suspense fallback={<LoadingPanel compact label="Loading the tools…" />}><Desk kind={toolsKind} /></Suspense>
+                      </ErrorBoundary>
+                    );
+                  })()}
+                </section>
+              ) : labView === 'chem' ? (
                 <section aria-labelledby="chem-kit-title">
                   <header className="page-head">
                     <div>
@@ -620,7 +678,7 @@ export default function App() {
           )}
           {mode === 'class' && (codeClass ? (
             <Suspense fallback={<LoadingPanel page label="Loading the IDE…" />}>
-              <EduStudioIDE initialMode="code" classTopic={codeClass} {...classNav(codeClass)} userId={user.id} onOpenTopic={(id) => openTopic(id)} onSwitchToPhysics={() => setMode('physics')} />
+              <EduStudioIDE initialMode="code" classTopic={codeClass} {...classNav(codeClass)} userId={user.id} onOpenTopic={(id) => openTopic(id)} onOpenTools={openStemTools} onOpenExercises={openExercises} onSwitchToPhysics={() => setMode('physics')} />
             </Suspense>
           ) : <LoadingPanel page label="Loading the class…" />)}
           {ideMode && (
@@ -642,9 +700,11 @@ export default function App() {
         </main>
         </LoadingPrefs.Provider>
 
-        <AgyBridgeDrawer open={panelOpen} onClose={() => setPanelOpen(false)} activeTopicId={viewedTopic?.id} agyCli={agyCli}
+        <ErrorBoundary name="assistant">
+        <AgyBridgeDrawer open={panelOpen} onClose={() => setPanelOpen(false)} activeTopicId={viewedTopic?.id} agyCli={agyCli} harnessName={harnessName}
           courseId={mode === 'course' ? courseId : viewedTopic?.source?.courseId}
           userId={user.id} pendingPrompt={pendingPrompt} onClearPendingPrompt={() => setPendingPrompt(null)} />
+        </ErrorBoundary>
       </div>
 
       {!panelOpen && (
@@ -681,7 +741,8 @@ export default function App() {
           </div>
         </aside>
       )}
-      <RewardLayer focusMode={progress?.focusMode} onReward={loadProgress} />
+      <CommissarConsole />
+      <ErrorBoundary quiet name="rewards"><RewardLayer focusMode={progress?.focusMode} onReward={loadProgress} /></ErrorBoundary>
       {desktopKey && (
         <DesktopKeySetup key={desktopKey.reason} reason={desktopKey.reason} account={account}
           onClose={() => { keyCardDismissed.current = true; setDesktopKey(null); }}

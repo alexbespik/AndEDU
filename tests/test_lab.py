@@ -20,6 +20,7 @@ os.environ.pop("SCIEDU_AUTH", None)
 os.environ["api_KEY"] = ""          # set before import: load_dotenv() does not override existing variables
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["SCIEDU_ELEVENLABS"] = "0"  # a local .env may turn ElevenLabs on: tests must never spend real credits
+os.environ["SCIEDU_AGY_FALLBACK"] = "0"
 for _k in ("ELEVENLABS_API_KEY", "ELEVEN_LABS_API_KEY", "XI_API_KEY"):
     os.environ[_k] = ""
 sys.path.insert(0, str(ROOT))
@@ -142,6 +143,92 @@ class LatexJson(unittest.TestCase):
             self.assertEqual(asyncio.run(server.gemini_json("make json")), {"a": "fixed"})
         self.assertEqual(len(prompts), 2)
         self.assertIn("NOT VALID JSON", prompts[1])
+
+
+class AgyJsonFallback(unittest.TestCase):
+    def test_gemini_json_delegates_to_agy_when_gemini_fails(self):
+        with mock.patch.object(server, "acall_gemini", side_effect=RuntimeError("quota exceeded")), \
+             mock.patch.object(server, "agy_fallback_allowed", return_value=True), \
+             mock.patch.object(server, "run_agy_json", new=mock.AsyncMock(return_value={"result": "from_agy"})) as mock_run:
+            res = asyncio.run(server.gemini_json("generate quiz"))
+            self.assertEqual(res, {"result": "from_agy"})
+            mock_run.assert_awaited_once_with("generate quiz")
+
+    def test_gemini_json_reraises_original_exception_when_scoped(self):
+        with mock.patch.object(server, "acall_gemini", side_effect=RuntimeError("original gemini error")), \
+             mock.patch.object(server, "scoped", return_value=True), \
+             mock.patch.object(server, "find_agy_bin", return_value="/bin/agy"), \
+             mock.patch.dict(os.environ, {"SCIEDU_AGY_FALLBACK": "1"}), \
+             mock.patch.object(server, "run_agy_json", new=mock.AsyncMock()) as mock_run:
+            self.assertFalse(server.agy_fallback_allowed())
+            with self.assertRaises(RuntimeError) as cm:
+                asyncio.run(server.gemini_json("generate quiz"))
+            self.assertEqual(str(cm.exception), "original gemini error")
+            mock_run.assert_not_called()
+
+    def test_gemini_json_reraises_original_exception_when_agy_fails(self):
+        with mock.patch.object(server, "acall_gemini", side_effect=ValueError("gemini parse failure")), \
+             mock.patch.object(server, "agy_fallback_allowed", return_value=True), \
+             mock.patch.object(server, "run_agy_json", new=mock.AsyncMock(return_value=None)):
+            with self.assertRaises(ValueError) as cm:
+                asyncio.run(server.gemini_json("generate quiz"))
+            self.assertEqual(str(cm.exception), "gemini parse failure")
+
+    def test_gemini_json_reraises_original_exception_when_agy_raises(self):
+        with mock.patch.object(server, "acall_gemini", side_effect=KeyError("original key error")), \
+             mock.patch.object(server, "agy_fallback_allowed", return_value=True), \
+             mock.patch.object(server, "run_agy_json", new=mock.AsyncMock(side_effect=Exception("agy timeout"))):
+            with self.assertRaises(KeyError) as cm:
+                asyncio.run(server.gemini_json("generate quiz"))
+            self.assertEqual(str(cm.exception), "'original key error'")
+
+    def test_agy_fallback_allowed_flags(self):
+        with mock.patch.object(server, "scoped", return_value=False), \
+             mock.patch.object(server, "find_agy_bin", return_value="/usr/local/bin/agy"), \
+             mock.patch.dict(os.environ, {"SCIEDU_AGY_FALLBACK": "1"}):
+            self.assertTrue(server.agy_fallback_allowed())
+
+        with mock.patch.object(server, "scoped", return_value=False), \
+             mock.patch.object(server, "find_agy_bin", return_value="/usr/local/bin/agy"), \
+             mock.patch.dict(os.environ, {"SCIEDU_AGY_FALLBACK": "0"}):
+            self.assertFalse(server.agy_fallback_allowed())
+
+        with mock.patch.object(server, "scoped", return_value=False), \
+             mock.patch.object(server, "find_agy_bin", return_value=None), \
+             mock.patch.dict(os.environ, {"SCIEDU_AGY_FALLBACK": "1"}):
+            self.assertFalse(server.agy_fallback_allowed())
+
+    def test_find_agy_bin_lookup(self):
+        with tempfile.NamedTemporaryFile() as tf:
+            with mock.patch.dict(os.environ, {"AGY_BIN": tf.name}):
+                self.assertEqual(server.find_agy_bin(), tf.name)
+
+        with mock.patch.dict(os.environ, {"AGY_BIN": "/nonexistent/path/agy"}):
+            with mock.patch("shutil.which", return_value="/some/which/bin"):
+                with mock.patch("pathlib.Path.exists", autospec=True) as mock_exists:
+                    def fake_exists(p):
+                        return str(p) == "/some/which/bin"
+                    mock_exists.side_effect = fake_exists
+                    self.assertEqual(server.find_agy_bin(), "/some/which/bin")
+
+    def test_run_agy_json_quota_cap(self):
+        with mock.patch.object(server, "agy_fallback_allowed", return_value=True):
+            today = time.strftime("%Y-%m-%d")
+            server._agy_fallback_runs.update(day=today, used=server.AGY_FALLBACK_DAILY_RUNS)
+            res = asyncio.run(server.run_agy_json("prompt"))
+            self.assertIsNone(res)
+
+    def test_run_agy_json_repair_on_invalid_json(self):
+        replies = iter(['{"bad": json', '{"good": "json"}'])
+        async def fake_proc(agent, prompt, write=False, timeout=server.AGY_CLI_TIMEOUT):
+            return next(replies)
+
+        with mock.patch.object(server, "agy_fallback_allowed", return_value=True), \
+             mock.patch.object(server, "_run_agy_process", fake_proc):
+            today = time.strftime("%Y-%m-%d")
+            server._agy_fallback_runs.update(day=today, used=0)
+            res = asyncio.run(server.run_agy_json("prompt"))
+            self.assertEqual(res, {"good": "json"})
 
 
 class SimSpec(unittest.TestCase):
