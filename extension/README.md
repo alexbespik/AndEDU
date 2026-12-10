@@ -1,0 +1,106 @@
+# &.edu for ChatGPT, Gemini and Claude
+
+A Chrome extension that brings &.edu to a chat subscription you already have. No API key and no local server:
+ChatGPT, Gemini or Claude writes the material, and the extension turns it into an &.edu lesson or course that you
+study in your browser.
+
+- **Lessons**: key formulas, a concept map, the lesson text, a quiz, practice, flashcards, a speed round, a timeline,
+  a simulation and a Socratic tutor, in the same components and design as the &.edu app.
+- **Courses**: a short diagnostic quiz and a plan of classes, then one class at a time, written from your diagnostic
+  and earlier quiz scores. A class quiz under 50% makes the next class easier; 90% or more makes it harder.
+- **Review**: every quiz question you miss comes back after 1, 3, 7, 14 and 30 days.
+- **Practice**: 20 types the browser grades by itself, including fill in the blank, numeric, order steps, match pairs,
+  cloze, sort, odd one out, spot the bug, categorize, cause and effect, source analysis, translation, word bank,
+  listening and conjugation.
+
+Everything you make stays in this browser profile.
+
+## Install
+
+You need Node.js 20 or newer, `npm` and `python3`.
+
+```bash
+npm install
+npm run extension:build
+```
+
+1. Open `chrome://extensions` (Brave: `brave://extensions`).
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and choose the `extension/dist` folder.
+4. The extension's details list permission to read clipboard data. **Paste reply** uses it, and only inside the studio.
+5. Open [ChatGPT](https://chatgpt.com/), [Gemini](https://gemini.google.com/app) or [Claude](https://claude.ai/new),
+   sign in and reload the tab. The **&.edu** button appears at the bottom right.
+
+After pulling new code: run `npm run extension:build`, click the reload icon on the extension's card, then refresh
+the chat tab.
+
+## Use
+
+### Manual mode (default)
+
+1. Click **&.edu**, type what you want to learn, add notes if you have them, and pick a subject.
+2. Choose **One lesson** or **A course**, then **Create lesson** or **Start course**.
+3. **Copy prompt**, then **Show ChatGPT** (or Gemini, Claude). Paste the prompt into a new chat and send it.
+4. When the reply has finished, copy it with the chat's copy button.
+5. Back in &.edu, click **Paste reply**.
+
+A course takes one request for the diagnostic and the plan, then one per class. Math, science and any-subject lessons
+come with their simulation in the same reply. If you close the studio while a request is open, it reopens on the same
+prompt, so a reply you copy later still lands in the right place.
+
+If the browser blocks clipboard reading on a site, click in the reply box and press Ctrl+V (⌘V on a Mac).
+
+### Auto mode
+
+Auto mode types the prompt into the open chat, presses Send and reads the reply for you. **It may break the
+provider's terms of use, and the account can be suspended or banned.** Turning it on shows that warning and needs an
+acknowledgement; a red notice stays on screen while it is on. See [docs/DETECTION.md](docs/DETECTION.md) for what a
+site can see and how the extension behaves.
+
+Auto mode only works in a new, empty chat. It stops instead of guessing when the chat has a draft or an attachment,
+shows a dialog, an error, a usage limit or a sign-in page, or does not answer in time. Every failure offers
+**Copy and paste instead**.
+
+### Tutor, Explain my answer and Build a simulation
+
+These also go through the chat, one request each, in whichever mode you use.
+
+## What needs the full &.edu app
+
+Running Python, checking drawings, recorded voices (the browser voice reads instead), roleplay chats, labelled
+diagrams, map pins, XP, streaks and badges, and the second model that re-checks every answer key. If you have an API
+key, the [&.edu app](../README.md) does all of this.
+
+## Privacy
+
+- Your goal and notes go to the chat provider as chat text, like anything you type there. Don't include confidential
+  material.
+- Lessons, courses, quiz answers and review dates are stored with `chrome.storage.local` in this browser profile.
+- The extension makes no network requests of its own (`connect-src 'none'`), never reads sign-in data, and never runs
+  code the model writes.
+
+## Develop
+
+| Command | What it does |
+|---|---|
+| `npm run extension:build` | builds `extension/dist` (studio page, then the content script) |
+| `npm run test:extension` | prompt, reply-parsing, course and chat-runner tests (`node --test`) |
+| `npx eslint extension` | lint |
+
+Files:
+
+| File | Role |
+|---|---|
+| `content.js` | the launcher button and studio frame on the chat page; runs auto-mode requests |
+| `chat.js`, `providers.js` | auto mode: per-site page selectors, sending, waiting for a finished reply |
+| `public/background.js` | relays messages between the studio frame and the content script |
+| `Studio.jsx` | the studio shell: library, composer, mode switch, request queue and resume |
+| `ChatRequest.jsx` | one request: manual steps or the auto run |
+| `TopicView.jsx`, `CourseView.jsx` | a lesson with its tabs; a course with its classes |
+| `lesson.js`, `course.js`, `asks.js` | prompts and reply parsing for lessons, courses, tutor, explanations, simulations |
+| `topic.js` | the server's practice, flashcard and timeline checks, ported to JavaScript |
+| `store.js` | storage keys and the review schedule |
+| `extract_prompt.py` | copies the app's prompts from `server.py` and `simspec.py` at build time |
+
+The studio imports the app's components from `../src` (quiz, practice, activities, Markdown, simulations, styles).
+Plans for a separate repository: [docs/SPLIT_PLAN.md](docs/SPLIT_PLAN.md).

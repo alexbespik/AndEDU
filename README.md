@@ -108,6 +108,7 @@ for you; it may break the provider's terms of use and can get the account banned
 Your goal and notes are sent as chat text to the provider; don’t include confidential material.
 Lessons, courses and quiz progress stay in this browser profile. The extension does not read credentials or run generated code.
 Running Python, drawing checks, recorded voices, XP and the second-model answer check need the full app.
+Details, development notes and what a chat site can detect: [extension/README.md](extension/README.md).
 
 ## Use your own AI account (no API key)
 
