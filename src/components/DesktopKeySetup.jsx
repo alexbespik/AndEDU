@@ -8,11 +8,12 @@ const STORE = {
 };
 
 const TITLES = {
+  choose: 'Do you have a paid Gemini API key?',
   missing: 'Add your Gemini API key',
   rejected: 'Google rejected your Gemini API key',
   locked: "Your Gemini key can't be opened here",
   unreadable: "Your Gemini key couldn't be read",
-  manage: 'My Gemini API key',
+  manage: 'Gemini settings',
   legacy: 'Use the key saved on this computer?',
 };
 
@@ -23,17 +24,17 @@ function removeLegacyFile() {
 }
 
 // Accounts on this computer (desktop app, or SCIEDU_LOCAL_ACCOUNTS in a browser): the signed-in account's own key.
-// reason: missing (no key yet), rejected (Google turned it down mid-run), locked | unreadable (keyState: the saved key
-// can't be opened here), manage (from the account menu: replace or remove), legacy (offer the key an older version
-// saved for this computer). The backend checks the key with Google and keeps it sealed; it never comes back to the
-// page (only its last 4 characters). account: /api/auth/me. onDone(message): saved or removed, the card closes.
+// The backend stores each account's mode and seals its key; only the key's last four characters come back.
 export default function DesktopKeySetup({ reason = 'missing', account, onClose, onDone }) {
   const [view, setView] = useState(reason);
+  const [mode, setMode] = useState(() => reason === 'missing' ? account?.geminiMode ?? null : null);
   const [key, setKey] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const hasKey = account?.keyState && account.keyState !== 'none';
+  const canReuse = account?.keyState === 'ok' && !account.keyInvalid && (view === 'choose' || view === 'manage');
+  const choose = (next) => { setMode(next); setKey(''); setError(''); setConfirmRemove(false); };
 
   const saved = (res) => {
     const end = res?.hint ? ` (ending in ${res.hint})` : '';
@@ -47,7 +48,9 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
     setSaving(true);
     setError('');
     try {
-      saved(await api('/api/me/gemini-key', { method: 'PUT', body: { key: key.trim() } }));
+      const res = await api('/api/me/gemini-key', { method: 'PUT', body: { mode, ...(key.trim() ? { key: key.trim() } : {}) } });
+      if (res.status === 'mode_saved') onDone?.(mode === 'fast' ? 'Fast mode is on.' : 'Checked mode is on.');
+      else saved(res);
     } catch (err) {
       setError(err.message || 'The key could not be saved.');
       setSaving(false);
@@ -85,8 +88,8 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
     setError('');
     try {
       await api('/api/me/legacy-key', { method: 'DELETE' });
-      if (hasKey) { onClose?.(); return; }
-      setView('missing');
+      if (hasKey && account?.geminiMode) { onClose?.(); return; }
+      setView('choose');
     } catch (err) {
       setError(err.message || 'Try again in a moment.');
     } finally {
@@ -116,57 +119,69 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
         </>
       ) : (
         <>
-          {view === 'rejected' ? (
-            <p>New courses, lessons and the tutor stopped because Google no longer accepts your key. It may be mistyped, revoked or limited. Paste a working key, or remove it.</p>
-          ) : view === 'locked' ? (
-            <p>Your saved key is sealed with something this computer can't open right now (such as {store}). Paste the key again to keep using it. {getKey}</p>
-          ) : view === 'unreadable' ? (
-            <p>Your saved key is damaged and can't be read. Paste the key again, or remove it. {getKey}</p>
-          ) : view === 'manage' ? (
-            <p>{hasKey ? 'Your account has a key. Paste a new one to replace it, or remove it.' : 'Your account has no key yet.'} {getKey}</p>
+          {view === 'rejected' && <p>Google no longer accepts your saved key. You can replace or remove it.</p>}
+          {view === 'locked' && <p>Your saved key can't be opened here. Paste it again to keep using it.</p>}
+          {view === 'unreadable' && <p>Your saved key couldn't be read. Paste it again or remove it.</p>}
+          {view === 'manage' && account?.geminiMode && (
+            <p>Current mode: <strong>{account.geminiMode === 'checked' ? 'Checked' : 'Fast'}</strong>.</p>
+          )}
+          {!mode ? (
+            <>
+              {view !== 'choose' && <p><strong>Do you have a paid Gemini API key?</strong></p>}
+              <p><strong>Yes — Checked mode.</strong> A second AI pass double-checks quiz answers. Google Search
+                grounding uses web sources when available. Plan for about 90% longer waits; actual times vary, and
+                grounding isn't guaranteed when Google is busy or quota runs out.</p>
+              <p><strong>No — Fast mode.</strong> AI answers won't be grounded in Google Search, and quiz answers
+                won't get a second AI check. You can use a free Gemini key for generation.</p>
+              <div className="desktop-key-actions">
+                <button type="button" className="btn btn-sm btn-quiet" disabled={saving} onClick={() => choose('checked')}>Yes, I have a paid key</button>
+                <button type="button" className="btn btn-sm btn-primary" disabled={saving} onClick={() => choose('fast')}>No, use Fast mode</button>
+              </div>
+            </>
           ) : (
-            <p>
-              New courses, lessons and the tutor use Google Gemini with your own key. The library lessons and the offline
-              German and history units work without one. {getKey}
-            </p>
-          )}
-          {view === 'missing' && (
-            <p className="desktop-key-note">No key? The admin account can sign in with an AI account instead (agy with a
-              free Google student plan, Codex, Copilot or Claude Code): press Later, then account menu &gt; Connect AI.</p>
-          )}
-          <form onSubmit={save}>
-            <input
-              className="input"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={hasKey ? 'Paste the new key' : 'Paste the key'}
-              aria-label="Gemini API key"
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-            />
-            {error && <p className="desktop-key-error" role="alert">{error}</p>}
-            <div className="desktop-key-actions">
-              <button type="submit" className="btn btn-sm btn-primary" disabled={saving || !key.trim()}>
-                {saving ? 'Checking with Google…' : hasKey ? 'Replace key' : 'Save key'}
-              </button>
-              {hasKey && !confirmRemove && (
-                <button type="button" className="btn btn-sm btn-quiet desktop-key-remove" disabled={saving} onClick={() => setConfirmRemove(true)}>Remove key</button>
+            <form onSubmit={save}>
+              {mode === 'checked' ? (
+                <p>Use a Gemini API key from a project with billing enabled. {canReuse && 'Leave the field blank to use your saved paid key.'} {getKey}</p>
+              ) : (
+                <p>Fast mode skips Google Search grounding and the second AI quiz check. Add a free key if you want
+                  Gemini generation. {canReuse ? 'Leave the field blank to keep your saved key.' : 'Without a key, the offline library still works. The admin can also use a supported tool through Connect AI.'} {getKey}</p>
               )}
-              {hasKey && confirmRemove && (
-                <button type="button" className="btn btn-sm desktop-key-remove-confirm" disabled={saving} onClick={remove}>Yes, remove it</button>
-              )}
+              <input
+                className="input"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={mode === 'fast' ? 'Free key (optional)' : canReuse ? 'New paid key (optional)' : 'Paste your paid key'}
+                aria-label="Gemini API key"
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                disabled={saving}
+              />
+              <p className="desktop-key-note">
+                Your key is sent to Google to check it and stored encrypted on this computer, sealed
+                with {account?.hasPassword ? 'your account password' : `a key in ${store}`}.
+              </p>
+              <div className="desktop-key-actions">
+                <button type="submit" className="btn btn-sm btn-primary" disabled={saving || (mode === 'checked' && !key.trim() && !canReuse)}>
+                  {saving ? 'Saving…' : mode === 'fast' ? 'I understand — continue in Fast mode' : 'Use Checked mode'}
+                </button>
+                <button type="button" className="btn btn-sm btn-quiet" disabled={saving} onClick={() => choose(null)}>Back</button>
+              </div>
+            </form>
+          )}
+          {error && <p className="desktop-key-error" role="alert">{error}</p>}
+          <div className="desktop-key-actions">
+            {hasKey && (confirmRemove ? (
+              <button type="button" className="btn btn-sm desktop-key-remove-confirm" disabled={saving} onClick={remove}>Yes, remove the saved key</button>
+            ) : (
+              <button type="button" className="btn btn-sm btn-quiet" disabled={saving} onClick={() => setConfirmRemove(true)}>Remove key</button>
+            ))}
+            {(confirmRemove || view !== 'choose') && (
               <button type="button" className="btn btn-sm btn-quiet" disabled={saving} onClick={() => (confirmRemove ? setConfirmRemove(false) : onClose?.())}>
                 {confirmRemove ? 'Keep it' : view === 'manage' ? 'Close' : 'Later'}
               </button>
-            </div>
-          </form>
-          <p className="desktop-key-note">
-            {account?.hasPassword
-              ? 'It is kept encrypted on this computer, locked with your password, and sent only to Google.'
-              : `It is kept encrypted on this computer, locked with a key held in ${store}, and sent only to Google.`}
-            {' '}Other accounts here can't use it.
-          </p>
+            )}
+          </div>
         </>
       )}
     </aside>

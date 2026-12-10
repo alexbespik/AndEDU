@@ -367,6 +367,14 @@ def models_for(role: Optional[str]) -> List[str]:
 GROUNDING_PAUSED_UNTIL = 0.0  # after a grounding quota error, skip search for a while instead of failing every check
 
 
+def _answer_checks_enabled() -> bool:
+    if not local_mode():
+        return True
+    lease = userkeys.ACTIVE_KEY.get()
+    uid = lease.user_id if lease else (CURRENT_USER.get() or {}).get("id")
+    return bool(uid and db.get_gemini_mode(uid) == "checked")
+
+
 def _prepare_call_config(orig_config: Optional[types.GenerateContentConfig], allow_search: bool = True,
                          state=None) -> Tuple[types.GenerateContentConfig, bool]:
     """`state`: the key's model state (default: this request's key), whose grounding pause turns search off."""
@@ -393,11 +401,16 @@ def _prepare_call_config(orig_config: Optional[types.GenerateContentConfig], all
     search_paused = time.time() < state["grounding_paused_until"]
 
     existing_tools = list(getattr(cfg, "tools", []) or [])
+    if not allow_search:
+        if any(t.google_search is not None for t in existing_tools):
+            cfg.tools = [t for t in existing_tools if t.google_search is None] or None
+        return cfg, False
+
     has_custom_tools = any(getattr(t, "function_declarations", None) or getattr(t, "code_execution", None) or (not getattr(t, "google_search", None)) for t in existing_tools)
     has_search = any(getattr(t, "google_search", None) is not None for t in existing_tools)
 
     search_injected = False
-    if allow_search and not is_json and not is_fn_forced and not search_paused and not has_custom_tools:
+    if not is_json and not is_fn_forced and not search_paused and not has_custom_tools:
         if not has_search:
             try:
                 search_tool = types.Tool(google_search=types.GoogleSearch())
@@ -487,7 +500,7 @@ def call_gemini(contents, role: Optional[str] = None, track_cooldown: bool = Tru
     cl = h.client
 
     raw_config = kwargs.get("config")
-    cfg, search_injected = _prepare_call_config(raw_config, allow_search=True, state=state)
+    cfg, search_injected = _prepare_call_config(raw_config, allow_search=_answer_checks_enabled(), state=state)
     call_kwargs = dict(kwargs)
     call_kwargs["config"] = cfg
 
@@ -512,12 +525,14 @@ def call_gemini(contents, role: Optional[str] = None, track_cooldown: bool = Tru
             err_str = str(e).lower()
             code = getattr(e, "code", None)
 
-            # Circuit breaker: On 429 quota or tool conflict, pause search and retry ungrounded immediately
-            if search_injected and (code in (429, 400) or "quota" in err_str or "tool" in err_str or "search" in err_str or "conflict" in err_str or "grounding" in err_str):
-                state["grounding_paused_until"] = time.time() + 1800
+            # If Search is throttled or unavailable, retry once without it instead of making grounding mandatory.
+            if search_injected and (code in (429, 400, 503) or any(w in err_str for w in ("quota", "tool", "search", "conflict", "grounding"))):
+                if code != 503:
+                    state["grounding_paused_until"] = time.time() + 1800
                 ungrounded_cfg, _ = _prepare_call_config(raw_config, allow_search=False, state=state)
                 call_kwargs["config"] = ungrounded_cfg
                 search_injected = False
+                spend_model_call(state)
                 try:
                     return _key_ok(cl.models.generate_content(
                         model=model_id,
@@ -549,11 +564,14 @@ def call_gemini(contents, role: Optional[str] = None, track_cooldown: bool = Tru
                 _key_rejected(e, h, state)
             last_err = e
             err_str = str(e).lower()
-            if search_injected and ("quota" in err_str or "tool" in err_str or "search" in err_str or "conflict" in err_str or "grounding" in err_str):
-                state["grounding_paused_until"] = time.time() + 1800
+            code = getattr(e, "code", None)
+            if search_injected and (code == 503 or any(w in err_str for w in ("quota", "tool", "search", "conflict", "grounding"))):
+                if code != 503:
+                    state["grounding_paused_until"] = time.time() + 1800
                 ungrounded_cfg, _ = _prepare_call_config(raw_config, allow_search=False, state=state)
                 call_kwargs["config"] = ungrounded_cfg
                 search_injected = False
+                spend_model_call(state)
                 try:
                     return _key_ok(cl.models.generate_content(
                         model=model_id,
@@ -5329,9 +5347,10 @@ def _unlock_entry(user_id: str, kek: Optional[bytes]) -> Dict[str, Any]:
         entry.update(kek=kek, unlocked_at=now, last_active=now)
     return entry
 
-def _store_key(user_id: str, key: str, mode: str, kek: Optional[bytes], hint: Optional[str]):
+def _store_key(user_id: str, key: str, mode: str, kek: Optional[bytes], hint: Optional[str],
+               *, gemini_mode: Optional[str] = None):
     nonce, ciphertext = userkeys.wrap(key, user_id, GEMINI_SECRET, mode, kek)
-    db.set_secret(user_id, GEMINI_SECRET, mode, nonce, ciphertext, hint)
+    db.set_secret(user_id, GEMINI_SECRET, mode, nonce, ciphertext, hint, gemini_mode=gemini_mode)
 
 def _open_key(user_id: str) -> str:
     """Puts the account's Gemini key into userkeys.UNLOCKED when it can be opened here. Returns the key state:
@@ -5446,11 +5465,13 @@ def me():
         info = db.local_account_info(user["id"]) or {}
         minutes = info.get("auto_lock_minutes")
         key_state = _open_key(user["id"])
+        gemini_mode = db.get_gemini_mode(user["id"])
         key = (userkeys.UNLOCKED.get(user["id"]) or {}).get("key")
         state = userkeys.KEY_STATE.get(userkeys.key_id(key), {}) if key else {}
         budget = state.get("budget") or {}
         used = budget.get("used", 0) if budget.get("day") == time.strftime("%Y-%m-%d") else 0
         out.update(hasPassword=bool(info.get("has_password")), keyState=key_state, keyInvalid=bool(state.get("invalid")),
+                   geminiMode=None if key_state == "none" and gemini_mode == "checked" else gemini_mode,
                    modelCallsLeft=max(0, DAILY_MODEL_CALLS - used) if key and DAILY_MODEL_CALLS > 0 else None,
                    autoLockMin=AUTO_LOCK_DEFAULT_MIN if minutes is None else minutes,
                    isAdmin=_local_admin(user["id"]),
@@ -5579,6 +5600,7 @@ def set_auth_prefs(body: AuthPrefsRequest):
 class GeminiKeyRequest(BaseModel):
     key: Optional[str] = Field(default=None, max_length=200)
     adoptLegacy: bool = False  # use the key an older version saved on this computer (legacyKeyOffer in /api/auth/me)
+    mode: Optional[Literal["fast", "checked"]] = None
 
 # The key an older desktop version saved for the whole computer (userkeys.LEGACY_KEY, from desktop_main.py) is offered
 # once: the first account to answer takes it (PUT /api/me/gemini-key {adoptLegacy: true}) or declines it (DELETE
@@ -5600,13 +5622,22 @@ def _local_admin(user_id: str) -> bool:
 
 @app.put("/api/me/gemini-key")
 def put_my_gemini_key(body: GeminiKeyRequest):
-    """Checks the key with Google, then keeps it for this account only: sealed with the account's password, or with
-    this computer's device key for an account without one. The key is never sent back (only its last 4 characters)."""
+    """Selects the account's mode. A new key is checked with Google and sealed for this account only.
+    A mode-only request leaves the saved key alone; Checked mode requires a key the account can use."""
     require_local_accounts()
-    rate_limit("key_check")
     uid = CURRENT_USER.get()["id"]
     if not body.adoptLegacy:
-        return _save_my_key(uid, (body.key or "").strip())
+        key = (body.key or "").strip()
+        if body.mode and not key:
+            if body.mode == "checked":
+                saved_key = (userkeys.UNLOCKED.get(uid) or {}).get("key")
+                if not saved_key or userkeys.key_state(userkeys.key_id(saved_key))["invalid"]:
+                    raise HTTPException(status_code=422, detail="Add a working Gemini API key from a project with billing enabled.")
+            db.set_gemini_mode(uid, body.mode)
+            return {"status": "mode_saved", "mode": body.mode}
+        rate_limit("key_check")
+        return _save_my_key(uid, key, gemini_mode=body.mode)
+    rate_limit("key_check")
     with _legacy_lock:  # one account takes it; the check with Google runs outside the lock
         key = userkeys.LEGACY_KEY if legacy_key_pending() else None
         if not key:
@@ -5632,7 +5663,7 @@ def put_my_gemini_key(body: GeminiKeyRequest):
             if outcome == "saved":
                 db.elect_local_admin(uid)  # only while no admin was chosen (a database from before accounts)
 
-def _save_my_key(uid: str, key: str):
+def _save_my_key(uid: str, key: str, *, gemini_mode: Optional[str] = None):
     if len(key) < 8 or any(ch.isspace() for ch in key):
         raise HTTPException(status_code=422, detail="Paste the whole key, without spaces.")
     verdict = userkeys.check_key(key)
@@ -5649,7 +5680,7 @@ def _save_my_key(uid: str, key: str):
     if mode == "device" and not userkeys.DEVICE_KEY:
         raise HTTPException(status_code=409, detail="Sign in again to save your key." if has_password else
                             "This computer cannot lock a key for an account without a password yet. Set a password first.")
-    _store_key(uid, key, mode, kek, key[-4:])
+    _store_key(uid, key, mode, kek, key[-4:], gemini_mode=gemini_mode)
     userkeys.revoke(uid)  # jobs on the old key finish within the grace; new calls use this one
     (entry or _unlock_entry(uid, kek))["key"] = key
     resume_for_user(uid)
@@ -6298,13 +6329,15 @@ async def plan_course(course_id: str, job, n_questions: int, class_count: Option
     for i, q in enumerate(data.get("questions") or []):
         nq = normalize_quiz_item(q, i) if isinstance(q, dict) else None
         if nq:
+            nq.pop("check", None)  # only an independent verifier can attach a verdict
             nq["id"] = f"q{len(questions) + 1}"
             cid = slugify(q.get("concept", ""), "")
             nq["concept"] = cid if cid in concept_ids else concepts[0]["id"]
             questions.append(nq)
     if not questions:
         raise RuntimeError("The diagnostic came back empty. Add more material or a clearer goal and try again.")
-    _job_update(job, step="Double-checking the diagnostic answer keys with a second model", progress=0.4)
+    if _answer_checks_enabled():
+        _job_update(job, step="Double-checking the diagnostic answer keys with a second model", progress=0.4)
     questions = balance_answer_positions(
         await verify_questions(questions, materials[:12000] + "\nGoal: " + goal, keep_min=max(3, n_questions // 2)))
 
@@ -6417,6 +6450,8 @@ async def build_class(course: Dict[str, Any], klass: Dict[str, Any], classes: Li
         if copied:
             print(f"[reference] class {klass['seq']}: dropped {copied} practice item(s) copied from the materials")
     normalized, _ = normalize_topic(topic)
+    for q in normalized["quiz"]:
+        q.pop("check", None)  # never show a verdict supplied by the quiz author
     quiz_check = verify_questions(normalized["quiz"], _topic_brief(normalized, 8000))
     if AUTHOR_SIMS:
         is_math = course_workspace(course) == "math"
@@ -6430,8 +6465,8 @@ async def build_class(course: Dict[str, Any], klass: Dict[str, Any], classes: Li
         checked = await asyncio.gather(quiz_check, return_exceptions=True)
         checked = checked[0]
     topic["quiz"] = balance_answer_positions(checked if isinstance(checked, list) else normalized["quiz"])
-    if isinstance(checked, list):
-        corrected = sum(((q.get("check") or {}).get("verdict") == "corrected") for q in checked if isinstance(q, dict))
+    if isinstance(checked, list) and any(q.get("check") for q in checked):
+        corrected = sum((q.get("check") or {}).get("verdict") == "corrected" for q in checked)
         note(f"Quiz checked: {corrected} answer{'s' if corrected != 1 else ''} corrected" if corrected else "Quiz answers checked")
     if topic.get("simulation"):
         note("Simulation added")
@@ -6487,14 +6522,16 @@ def _grounding_quota_error(e: Exception) -> bool:
 
 
 def grounding_paused() -> bool:
-    """Whether search grounding is paused for the key this request spends (may raise the key errors)."""
-    return time.time() < _key_handle()[1]["grounding_paused_until"]
+    """Whether search grounding is off for this account or paused for the key it spends."""
+    return not _answer_checks_enabled() or time.time() < _key_handle()[1]["grounding_paused_until"]
 
 
 async def grounded_json(prompt: str, role: str = "planner") -> Tuple[Any, List[Dict[str, str]]]:
     """Gemini with Google Search grounding. JSON mode can't be combined with search, so the JSON is cut
     out of the text reply; the pages the model actually used come from grounding metadata, never from its text.
     A quota or tool error pauses grounding for this key for an hour; other errors pass through without a pause."""
+    if not _answer_checks_enabled():
+        raise GroundingPaused("search grounding is off in Fast mode")
     state = _key_handle()[1]  # the pause belongs to the key in use
     if time.time() < state["grounding_paused_until"]:
         raise GroundingPaused("search grounding paused after a quota error")
@@ -6527,7 +6564,7 @@ async def grounded_json(prompt: str, role: str = "planner") -> Tuple[Any, List[D
 async def verify_questions(questions: List[Dict[str, Any]], context: str, keep_min: int = 3) -> List[Dict[str, Any]]:
     """Plan section 4: a second model re-solves every question. Wrong keys are corrected, unclear questions
     dropped (keeping at least `keep_min`), and each question carries `check` = verdict + certainty for the UI."""
-    if not questions:
+    if not questions or not _answer_checks_enabled():
         return questions
     # blind pass: the checker never sees the marked answer or the explanation; the comparison happens here
     listing = json.dumps([{k: q.get(k) for k in ("id", "question", "options")} for q in questions], ensure_ascii=False)

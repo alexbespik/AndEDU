@@ -112,7 +112,7 @@ export default function AccountMenu({ user, online, onSignOut }) {
           {(local || window.sciedu?.isDesktop) && (
             <button type="button" role="menuitem" className="account-item"
               onClick={() => { setOpen(false); window.dispatchEvent(new CustomEvent('sciedu:key-setup')); }}>
-              <KeyRound size={15} aria-hidden="true" /> {local ? 'My Gemini key…' : 'Gemini API key…'}
+              <KeyRound size={15} aria-hidden="true" /> Gemini settings…
             </button>
           )}
           {local && me && (

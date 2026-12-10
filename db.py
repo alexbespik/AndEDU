@@ -213,6 +213,7 @@ MIGRATIONS = [
     ("courses", "cleared_at", "REAL"),             # when it was cleared (status 'cleared'); purged after the retention days
     ("users", "auto_lock_minutes", "INTEGER"),     # accounts on this computer: lock after this idle time (NULL = 30)
     ("users", "is_admin", "INTEGER"),              # accounts on this computer: 1 = may change the shared library
+    ("users", "gemini_mode", "TEXT"),             # accounts on this computer: NULL (not asked yet) | fast | checked
 ]
 BACKUP_NAME = "edu_studio.pre-accounts.db"
 
@@ -687,6 +688,16 @@ def set_auto_lock(user_id: str, minutes: int):
     conn().commit()
 
 
+def get_gemini_mode(user_id: str) -> Optional[str]:
+    row = conn().execute("SELECT gemini_mode FROM users WHERE id = ?", (user_id,)).fetchone()
+    return row["gemini_mode"] if row else None
+
+
+def set_gemini_mode(user_id: str, mode: str):
+    with conn() as c:
+        c.execute("UPDATE users SET gemini_mode = ? WHERE id = ?", (mode, user_id))
+
+
 def _elect_admin_once(c: sqlite3.Connection, preferred: Optional[str] = None):
     """While no account is the admin (a database from before accounts, or one whose admin was deleted by an older
     version): `preferred` (else the oldest user) becomes the admin and every other 0, since only the admin can delete
@@ -742,12 +753,15 @@ def get_secret(user_id: str, kind: str) -> Optional[Dict[str, Any]]:
                                "WHERE user_id = ? AND kind = ?", (user_id, kind)).fetchone())
 
 
-def set_secret(user_id: str, kind: str, mode: str, nonce: bytes, ciphertext: bytes, hint: Optional[str]):
+def set_secret(user_id: str, kind: str, mode: str, nonce: bytes, ciphertext: bytes, hint: Optional[str],
+               *, gemini_mode: Optional[str] = None):
     c = conn()
     c.execute("INSERT INTO user_secrets (user_id, kind, mode, nonce, ciphertext, hint, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
               "ON CONFLICT(user_id, kind) DO UPDATE SET mode = excluded.mode, nonce = excluded.nonce, "
               "ciphertext = excluded.ciphertext, hint = excluded.hint, updated_at = excluded.updated_at",
               (user_id, kind, mode, nonce, ciphertext, hint, time.time()))
+    if gemini_mode is not None:
+        c.execute("UPDATE users SET gemini_mode = ? WHERE id = ?", (gemini_mode, user_id))
     c.commit()
 
 
