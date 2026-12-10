@@ -6,9 +6,9 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 
 export default [
-  { ignores: ['dist', 'node_modules', 'content', '.venv'] },
+  { ignores: ['dist', 'extension/dist', 'node_modules', 'content', '.venv'] },
   {
-    files: ['src/**/*.{js,jsx}'],
+    files: ['src/**/*.{js,jsx}', 'extension/*.{js,jsx}'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -34,5 +34,9 @@ export default [
       'no-misleading-character-class': 'warn',
       'no-useless-assignment': 'warn',
     },
+  },
+  {
+    files: ['extension/*.{js,jsx}'],
+    languageOptions: { globals: { ...globals.webextensions, ...globals.node } },
   },
 ];

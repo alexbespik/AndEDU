@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Sparkles, X, Loader2, RotateCcw, Lightbulb, CheckCircle2 } from 'lucide-react';
 import Md from './Md';
 import { api } from '../lib/api';
@@ -300,6 +300,10 @@ export function ExplainAnswerModal({
   );
 }
 
+/** An embedder without the &.edu server (the browser extension) answers "Explain my answer" itself:
+ *  provide a function that receives {question, studentAnswer, correctAnswer, context, lang}. */
+export const ExplainAnswerContext = createContext(null);
+
 /**
  * Reusable button that triggers the ExplainAnswerModal.
  */
@@ -312,6 +316,7 @@ export function ExplainAnswerButton({
   lang = '',
 }) {
   const [open, setOpen] = useState(false);
+  const explainElsewhere = useContext(ExplainAnswerContext);
 
   const q = question || item?.prompt || item?.source || item?.front || item?.audio_text || item?.target || '';
   const a = correctAnswer || item?.answer || item?.target || '';
@@ -323,7 +328,9 @@ export function ExplainAnswerButton({
       <button
         type="button"
         className="btn btn-quiet btn-sm"
-        onClick={() => setOpen(true)}
+        onClick={() => (explainElsewhere
+          ? explainElsewhere({ question: q, studentAnswer, correctAnswer: a, context: c, lang: l })
+          : setOpen(true))}
         aria-label="Explain my answer"
       >
         <Sparkles size={14} style={{ color: 'var(--gold-text)' }} aria-hidden="true" />

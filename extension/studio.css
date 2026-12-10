@@ -1,0 +1,78 @@
+/* Lesson Studio: the &.edu design system (src/styles/lab.css) in a frame over the chat site.
+   content.js reports the site's background and light/dark theme; the reading surface takes that
+   background so opening the studio keeps the page's tone, while the masthead, sidebar, type and
+   controls stay &.edu. */
+:root[data-host-bg] { --paper: var(--host-bg); }
+:root[data-host-bg][data-theme='light'] {
+  --surface: color-mix(in srgb, var(--host-bg) 30%, #fff);
+  --sunk: color-mix(in srgb, var(--host-bg) 93%, #000);
+  --code-bg: color-mix(in srgb, var(--host-bg) 96%, #000);
+}
+:root[data-host-bg][data-theme='dark'] {
+  --surface: color-mix(in srgb, var(--host-bg) 92%, #fff);
+  --sunk: color-mix(in srgb, var(--host-bg) 85%, #000);
+  --code-bg: color-mix(in srgb, var(--host-bg) 88%, #000);
+}
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+body { overflow: hidden; }
+
+.studio-via { margin-right: auto; color: var(--brand-ink-soft); font: 500 0.85rem/1.2 var(--font-ui); }
+.studio-new { width: 100%; justify-content: flex-start; }
+.sidebar .studio-new[aria-current='page'] { background: var(--side-active); box-shadow: inset 3px 0 0 var(--gold); }
+.studio-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.studio-list .topic-link { overflow-wrap: anywhere; }
+.main:focus { outline: none; }
+.studio-page { max-width: 880px; }
+.studio-page .status { white-space: normal; }
+.panel > .prose > :first-child { margin-top: 0; }
+
+.studio-composer { padding: var(--space-4); }
+.studio-composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.studio-composer fieldset { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.studio-composer fieldset > .studio-mode { align-self: flex-start; }
+.studio-goal, .studio-notes { width: 100%; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; }
+.studio-goal { resize: none; font-size: 1.1rem; }
+.studio-notes { resize: vertical; min-height: 4.5rem; padding-top: var(--space-3); border-top: 1px solid var(--rule); font-size: 0.95rem; }
+.studio-goal::placeholder, .studio-notes::placeholder { color: var(--muted); }
+.studio-goal:focus-visible, .studio-notes:focus-visible { outline: none; }
+.studio-composer-bar .select { width: auto; font: 500 0.85rem/1 var(--font-ui); }
+.studio-nav { display: contents; }
+.studio-nav:disabled .topic-link, .studio-nav:disabled .studio-new { opacity: 0.55; cursor: not-allowed; }
+.sidebar .studio-new:disabled { background: transparent; color: var(--side-muted); border-color: var(--side-field-line); }
+.studio-new .mode-count { margin-left: auto; }
+.studio-explain-head { justify-content: space-between; }
+.studio-explain-head h2 { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 1.1rem; }
+.studio-composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.studio-composer-bar .btn-primary { margin-left: auto; }
+.studio-toggle {
+  display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control-h); padding: 0 var(--space-3);
+  border: 1px solid var(--rule-strong); border-radius: var(--radius-sm); color: var(--ink-soft);
+  font: 500 0.85rem/1 var(--font-ui); cursor: pointer;
+}
+.studio-toggle:has(:checked) { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
+.studio-toggle input { margin: 0; accent-color: var(--accent); }
+.studio-mode { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: var(--radius-sm); overflow: hidden; }
+.studio-mode button {
+  min-height: calc(var(--control-h) - 2px); padding: 0 var(--space-3); border: 0; background: transparent;
+  color: var(--ink-soft); font: 500 0.85rem/1 var(--font-ui); cursor: pointer;
+}
+.studio-mode button + button { border-left: 1px solid var(--rule-strong); }
+.studio-mode button:hover { background: var(--sunk); }
+.studio-mode button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+.studio-ack { align-self: flex-start; padding-block: var(--space-2); line-height: 1.4; }
+.studio-ack:has(:checked) { border-color: var(--bad); background: var(--bad-tint); color: var(--bad-ink); }
+
+.studio-steps { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.studio-steps > li { counter-increment: step; }
+.studio-steps h2::before { content: counter(step) ". "; color: var(--gold-text); font-family: var(--font-mono); }
+.studio-steps summary { cursor: pointer; }
+.studio-prompt { margin-top: var(--space-2); font: 0.85rem/1.5 var(--font-mono); }
+
+.katex-display { max-width: 100%; overflow: auto hidden; }
+
+/* lab.css hides the sidebar on narrow screens; the studio has no menu button, so stack it instead */
+@media (max-width: 860px) {
+  .workspace { grid-template-rows: auto minmax(0, 1fr); }
+  .sidebar { display: flex; max-height: 32vh; }
+}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { createContext, useContext } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
@@ -112,10 +112,21 @@ const COMPONENTS = {
 
 const INLINE_COMPONENTS = { ...COMPONENTS, p: ({ children: c }) => <>{c}</> };
 
+const TEXT_ONLY = { a: ({ children }) => <span>{children}</span>, img: () => null };
+const INLINE_TEXT_ONLY = { ...TEXT_ONLY, p: INLINE_COMPONENTS.p };
+const TextOnlyContext = createContext(false);
+
+// Safe on third-party pages: Markdown and math, with no interactive embeds, links or image requests.
+export function TextOnlyMarkdown({ children }) {
+  return <TextOnlyContext.Provider value>{children}</TextOnlyContext.Provider>;
+}
+
 function Md({ children, className, explainIds = false }) {
+  const textOnly = useContext(TextOnlyContext);
   return (
     <div className={className}>
-      <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={explainIds ? REHYPE_EXPLAIN : REHYPE} components={COMPONENTS}>
+      <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={explainIds ? REHYPE_EXPLAIN : REHYPE}
+        components={textOnly ? TEXT_ONLY : COMPONENTS} skipHtml={textOnly}>
         {displayMath(String(children ?? ''))}
       </ReactMarkdown>
     </div>
@@ -124,11 +135,13 @@ function Md({ children, className, explainIds = false }) {
 
 /** Inline math/markdown without a wrapping block (for option labels and short strings). */
 function MdInlineView({ children }) {
+  const textOnly = useContext(TextOnlyContext);
   return (
     <ReactMarkdown
       remarkPlugins={REMARK}
       rehypePlugins={REHYPE}
-      components={INLINE_COMPONENTS}
+      components={textOnly ? INLINE_TEXT_ONLY : INLINE_COMPONENTS}
+      skipHtml={textOnly}
     >
       {normalizeMath(children)}
     </ReactMarkdown>

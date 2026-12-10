@@ -1,0 +1,510 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUp, BookOpen, GraduationCap, MessageSquare, Plus, RotateCcw } from 'lucide-react';
+import prompts from 'virtual:andedu-lesson-prompt';
+import QuizEngine from '../src/components/QuizEngine.jsx';
+import { TextOnlyMarkdown } from '../src/components/Md.jsx';
+import ChatRequest, { PageHead } from './ChatRequest.jsx';
+import TopicView from './TopicView.jsx';
+import CourseView from './CourseView.jsx';
+import { LIMITS, SUBJECTS, buildLessonPrompt, parseLessonReply } from './lesson.js';
+import { CLASS_COUNTS, buildCourseClassPrompt, buildCoursePlanPrompt, parseCoursePlan, recordClassScore } from './course.js';
+import { KEYS, PREFIX, get, getAll, remove, scheduleReview, set } from './store.js';
+
+const COMPANY = { ChatGPT: 'OpenAI', Gemini: 'Google', Claude: 'Anthropic' };
+const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+/** Lessons, courses and review entries kept on this device. */
+function useLibrary() {
+  const [lessons, setLessons] = useState(() => new Map());
+  const [courses, setCourses] = useState(() => new Map());
+  const [reviews, setReviews] = useState(() => new Map());
+  const [loading, setLoading] = useState('loading');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let open = true;
+    getAll().then((values) => {
+      if (!open) return;
+      const found = { lesson: new Map(), course: new Map(), review: new Map() };
+      for (const [key, value] of Object.entries(values)) {
+        if (key.startsWith(PREFIX.lesson) && value?.lesson?.id === key.slice(PREFIX.lesson.length)) found.lesson.set(value.lesson.id, { ...value, state: 'saved' });
+        else if (key.startsWith(PREFIX.course) && value?.id === key.slice(PREFIX.course.length)) found.course.set(value.id, value);
+        else if (key.startsWith(PREFIX.review) && value?.due) found.review.set(key, value);
+      }
+      // anything saved while storage was loading wins
+      setLessons((current) => new Map([...found.lesson, ...current]));
+      setCourses((current) => new Map([...found.course, ...current]));
+      setReviews((current) => new Map([...found.review, ...current]));
+      setLoading('ready');
+    }, () => { if (open) setLoading('error'); });
+    return () => { open = false; };
+  }, [attempt]);
+
+  const saveLesson = useCallback(async (lesson, meta = {}) => {
+    const record = { savedAt: Date.now(), ...meta, lesson };
+    const put = (state) => setLessons((current) => new Map(current).set(lesson.id, { ...record, state }));
+    put('saving');
+    try {
+      await set({ [KEYS.lesson(lesson.id)]: record });
+      put('saved');
+    } catch {
+      put('unsaved');
+    }
+  }, []);
+
+  const saveCourse = useCallback((course) => {
+    setCourses((current) => new Map(current).set(course.id, course));
+    return set({ [KEYS.course(course.id)]: course });
+  }, []);
+
+  const saveReview = useCallback((key, entry) => {
+    setReviews((current) => {
+      const next = new Map(current);
+      if (entry) next.set(key, entry);
+      else next.delete(key);
+      return next;
+    });
+    return entry ? set({ [key]: entry }) : remove(key);
+  }, []);
+
+  const reload = () => {
+    setLoading('loading');
+    setAttempt((n) => n + 1);
+  };
+  return { lessons, courses, reviews, loading, saveLesson, saveCourse, saveReview, reload };
+}
+
+function AutoWarning({ provider, onConfirm, onCancel }) {
+  const [understood, setUnderstood] = useState(false);
+  const heading = useRef(null);
+  const company = COMPANY[provider] ?? `${provider}’s maker`;
+  useEffect(() => heading.current.focus(), []);
+
+  return (
+    <section className="stack" aria-label="Auto mode warning">
+      <PageHead crumb="auto mode" title="Auto mode can get your account banned" headingRef={heading} />
+      <div className="panel stack-sm">
+        <p>Auto mode types each request into {provider} for you, presses Send and reads the reply from the page.</p>
+        <p className="notice notice-bad">
+          This may not comply with {company}’s terms of use, which restrict automated access to {provider}. If {company} detects
+          it, your account can be suspended or banned, together with any paid plan and your chat history. Use auto mode at your own risk.
+        </p>
+        <p>Manual mode does the same without automation: you paste each prompt into {provider} and paste the reply back here.</p>
+        <label className="studio-toggle studio-ack">
+          <input type="checkbox" checked={understood} onChange={(event) => setUnderstood(event.target.checked)} />
+          I understand auto mode may break {company}’s rules and my account could be banned.
+        </label>
+        <div className="btn-row">
+          <button type="button" className="btn btn-primary" onClick={onCancel}>Keep manual mode</button>
+          <button type="button" className="btn btn-danger" disabled={!understood} onClick={onConfirm}>Turn on auto mode</button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Spaced review: missed quiz questions come back after 1, 3, 7, 14 and 30 days. */
+function ReviewView({ lessons, reviews, onSaveReview }) {
+  const [now] = useState(() => Date.now());
+  const [session] = useState(() => [...reviews].filter(([, e]) => e.due <= now).map(([key, entry]) => {
+    const question = lessons.get(entry.lessonId)?.lesson.quiz.find((q) => q.id === entry.questionId);
+    return question && { ...question, id: key, entry, from: lessons.get(entry.lessonId).lesson.title };
+  }).filter(Boolean).slice(0, 20));
+  const upcoming = [...reviews.values()].filter((e) => e.due > now).sort((a, b) => a.due - b.due)[0];
+
+  return (
+    <section className="stack">
+      <PageHead crumb="review" title="Review" />
+      {session.length ? (
+        <TextOnlyMarkdown>
+          <QuizEngine quiz={session} topicId="review" title="Review" localOnly onAnswer={({ questionId, isCorrect }) => {
+            const item = session.find((q) => q.id === questionId);
+            void onSaveReview(questionId, scheduleReview(item.entry, isCorrect));
+          }} />
+        </TextOnlyMarkdown>
+      ) : (
+        <div className="panel stack-sm">
+          <p>Nothing to review today.</p>
+          <p className="hint">Every quiz question you miss comes back here after 1, 3, 7, 14 and 30 days until you get it right each time.
+            {upcoming && ` Next review: ${savedDate.format(upcoming.due)}.`}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Composer({ provider, mode, onMode, onLesson, onCourse }) {
+  const [kind, setKind] = useState('lesson');
+  const [goal, setGoal] = useState('');
+  const [level, setLevel] = useState('standard');
+  const [subject, setSubject] = useState('');
+  const [classCount, setClassCount] = useState(5);
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState('');
+  const goalField = useRef(null);
+
+  function submit(event) {
+    event.preventDefault();
+    const clean = goal.trim();
+    if (!clean) {
+      setError('Enter what you want to learn.');
+      goalField.current.focus();
+      return;
+    }
+    setError('');
+    const fields = { goal: clean, notes: notes.trim(), level, subject };
+    if (kind === 'lesson') onLesson(fields);
+    else onCourse({ ...fields, classCount });
+  }
+
+  function submitOnEnter(event) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      event.currentTarget.form.requestSubmit();
+    }
+  }
+
+  return (
+    <>
+      <PageHead crumb="new" title="What do you want to learn?" />
+      <form className="panel studio-composer" onSubmit={submit} noValidate>
+        <fieldset>
+          <div className="studio-mode" role="group" aria-label="What to make">
+            <button type="button" aria-pressed={kind === 'lesson'} onClick={() => setKind('lesson')}>One lesson</button>
+            <button type="button" aria-pressed={kind === 'course'} onClick={() => setKind('course')}>A course</button>
+          </div>
+          <label className="visually-hidden" htmlFor="studio-goal">Learning goal</label>
+          <textarea id="studio-goal" ref={goalField} className="studio-goal" rows={2} value={goal}
+            onChange={(event) => setGoal(event.target.value)} onKeyDown={submitOnEnter} maxLength={LIMITS.goal}
+            aria-required="true" aria-describedby="studio-disclosure" placeholder="A topic or question, e.g. why seasons change" />
+          <label className="visually-hidden" htmlFor="studio-notes">Notes (optional)</label>
+          <textarea id="studio-notes" className="studio-notes" rows={3} value={notes}
+            onChange={(event) => setNotes(event.target.value)} maxLength={LIMITS.notes}
+            placeholder="Paste notes, a syllabus or class material (optional)" />
+          <div className="studio-composer-bar">
+            <select className="select" value={subject} onChange={(event) => setSubject(event.target.value)} aria-label="Subject">
+              {Object.entries(SUBJECTS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+            {kind === 'lesson' ? (
+              <select className="select" value={level} onChange={(event) => setLevel(event.target.value)} aria-label="Level">
+                <option value="basic">Basic</option>
+                <option value="standard">Standard</option>
+                <option value="advanced">Advanced</option>
+              </select>
+            ) : (
+              <select className="select" value={classCount} onChange={(event) => setClassCount(Number(event.target.value))} aria-label="Number of classes">
+                {CLASS_COUNTS.map((n) => <option key={n} value={n}>{n} classes</option>)}
+              </select>
+            )}
+            {notes.length > 0 && <span className="hint num">{notes.length} / {LIMITS.notes}</span>}
+            <div className="studio-mode" role="group" aria-label="Mode">
+              <button type="button" aria-pressed={mode === 'manual'} onClick={() => onMode('manual')}>Manual</button>
+              <button type="button" aria-pressed={mode === 'auto'} onClick={() => onMode('auto')}>Auto</button>
+            </div>
+            <button className="btn btn-primary" type="submit">
+              <ArrowUp size={16} aria-hidden="true" />{kind === 'lesson' ? 'Create lesson' : 'Start course'}
+            </button>
+          </div>
+        </fieldset>
+      </form>
+      {error && <p className="notice notice-bad" role="alert">{error}</p>}
+      {mode === 'auto' && (
+        <p className="notice notice-bad">
+          Auto mode is on. It may not comply with {COMPANY[provider] ?? provider}’s terms of use, and your account could be
+          banned. Use it at your own risk, or switch to Manual.
+        </p>
+      )}
+      <p className="hint" id="studio-disclosure">
+        {kind === 'course'
+          ? 'A course starts with a short diagnostic quiz, then plans the classes and writes each one from your results so far. '
+          : 'A lesson comes with key formulas, a concept map, a quiz, practice, flashcards and a tutor. '}
+        {mode === 'manual'
+          ? `You copy each prompt into ${provider} yourself and paste the reply back here.`
+          : `Keep a new, empty ${provider} chat open; your goal and notes are sent to ${provider} in this tab.`}
+        {' '}Everything is kept on this device.
+      </p>
+    </>
+  );
+}
+
+export default function Studio({ provider, onShowChat }) {
+  const library = useLibrary();
+  const [view, setView] = useState({ kind: 'new' });
+  const [mode, setMode] = useState('manual');
+  const [task, setTask] = useState(null);
+  const main = useRef(null);
+  const { lessons, courses, reviews } = library;
+  const latestCourses = useRef(courses);  // a request can finish after the course changed (a quiz score)
+  latestCourses.current = courses;
+
+  // Auto mode comes back on load only after it was turned on through the warning for this site.
+  useEffect(() => {
+    let open = true;
+    get(KEYS.mode(provider)).then((saved) => {
+      if (open && saved[KEYS.mode(provider)] === 'auto') setMode('auto');
+    }, () => {});
+    return () => { open = false; };
+  }, [provider]);
+
+  function chooseMode(next) {
+    if (next === mode) return;
+    if (next === 'auto') {
+      go({ kind: 'warning' });
+      return;
+    }
+    setMode('manual');
+    void remove(KEYS.mode(provider)).catch(() => {});
+  }
+
+  function confirmAuto() {
+    setMode('auto');
+    go({ kind: 'new' });
+    void set({ [KEYS.mode(provider)]: 'auto' }).catch(() => {});
+  }
+
+  function go(next) {
+    setView(next);
+    main.current?.focus({ preventScroll: true });
+    main.current?.scrollTo({ top: 0 });
+  }
+
+  /** One chat request (manual or auto); resolves with the parsed reply, rejects when the student cancels. */
+  const ask = useCallback((spec) => new Promise((resolve, reject) => {
+    const requestId = crypto.randomUUID();
+    const prompt = spec.prompt(requestId);
+    setTask({ ...spec, requestId, prompt, parse: (raw) => spec.parse(raw, requestId), resolve, reject });
+    main.current?.scrollTo({ top: 0 });
+  }), []);
+
+  function finishTask(result) {
+    task.resolve(result);
+    setTask(null);
+  }
+
+  function cancelTask() {
+    task.reject(new Error('cancelled'));
+    setTask(null);
+  }
+
+  // Lessons, course plans and classes are kept as pending until their reply arrives, so closing the studio
+  // mid-request reopens the same prompt and a reply copied later still lands in the right place.
+  function jobSpec(type, data) {
+    if (type === 'lesson') {
+      return {
+        crumb: 'new lesson', title: data.goal, submitLabel: 'Build lesson',
+        prompt: (requestId) => buildLessonPrompt(prompts, { ...data, requestId }), parse: parseLessonReply,
+      };
+    }
+    if (type === 'plan') {
+      return {
+        crumb: 'course', title: `Diagnostic and plan: ${data.title}`, submitLabel: 'Start the course',
+        prompt: (requestId) => buildCoursePlanPrompt(prompts, data, requestId), parse: parseCoursePlan,
+      };
+    }
+    const course = latestCourses.current.get(data.courseId);
+    const klass = course?.classes.find((k) => k.seq === data.seq);
+    return klass && {
+      crumb: `class ${klass.seq}`, title: klass.title, submitLabel: 'Build class',
+      prompt: (requestId) => buildCourseClassPrompt(prompts, course, klass, requestId), parse: parseLessonReply,
+    };
+  }
+
+  async function jobDone(type, data, result) {
+    if (type === 'lesson') {
+      await library.saveLesson(result);
+      go({ kind: 'lesson', id: result.id });
+      return;
+    }
+    const course = latestCourses.current.get(data.courseId);
+    if (!course) return;
+    if (type === 'plan') {
+      await library.saveCourse({
+        ...course, ...result, title: result.title || course.title, workspace: course.workspace || result.workspace, status: 'diagnostic',
+      });
+      go({ kind: 'course', id: course.id });
+      return;
+    }
+    await library.saveLesson(result, { courseId: course.id, seq: data.seq });
+    const latest = latestCourses.current.get(course.id);
+    await library.saveCourse({ ...latest, classes: latest.classes.map((k) => (k.seq === data.seq ? { ...k, lessonId: result.id } : k)) });
+    go({ kind: 'lesson', id: result.id });
+  }
+
+  function startJob(type, data, saved) {
+    const clear = () => { void remove(KEYS.pending).catch(() => {}); };
+    const spec = jobSpec(type, data);
+    if (!spec) {
+      clear();
+      return;
+    }
+    const requestId = saved?.requestId ?? crypto.randomUUID();
+    const prompt = saved?.prompt ?? spec.prompt(requestId);
+    if (!saved) void set({ [KEYS.pending]: { type, data, requestId, prompt } }).catch(() => {});
+    setTask({
+      ...spec, requestId, prompt, resumed: Boolean(saved), parse: (raw) => spec.parse(raw, requestId),
+      resolve: (result) => { clear(); void jobDone(type, data, result); }, reject: clear,
+    });
+    main.current?.scrollTo({ top: 0 });
+  }
+  const resumeJob = useRef(startJob);
+  resumeJob.current = startJob;
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (library.loading !== 'ready' || resumed.current) return;
+    resumed.current = true;
+    get(KEYS.pending).then((saved) => {
+      const pending = saved[KEYS.pending];
+      if (pending?.requestId && typeof pending.prompt === 'string') resumeJob.current(pending.type, pending.data, pending);
+    }, () => {});
+  }, [library.loading]);
+
+  async function createCourse(fields) {
+    const course = {
+      id: crypto.randomUUID(), title: fields.goal.slice(0, 120), goal: fields.goal, notes: fields.notes, level: fields.level,
+      workspace: fields.subject, subjectName: '', classCount: fields.classCount, status: 'new', createdAt: Date.now(),
+      concepts: [], diagnostic: [], answers: {}, classes: [],
+    };
+    await library.saveCourse(course).catch(() => {});
+    go({ kind: 'course', id: course.id });
+    planCourse(course);
+  }
+
+  function planCourse(course) {
+    startJob('plan', { courseId: course.id, title: course.title, goal: course.goal, notes: course.notes, classCount: course.classCount });
+  }
+
+  const scoreClass = useCallback((record, score) => {
+    const course = record.courseId && courses.get(record.courseId);
+    if (!course) return;
+    const updated = recordClassScore(course, record.seq, score);
+    if (updated !== course) void library.saveCourse(updated);
+  }, [courses, library]);
+
+  const standalone = useMemo(() => [...lessons.values()].filter((r) => !r.courseId).sort((a, b) => b.savedAt - a.savedAt), [lessons]);
+  const courseList = useMemo(() => [...courses.values()].sort((a, b) => b.createdAt - a.createdAt), [courses]);
+  const due = useMemo(() => [...reviews.values()].filter((e) => e.due <= Date.now() && lessons.has(e.lessonId)).length, [reviews, lessons]);
+
+  let page;
+  const record = view.kind === 'lesson' ? lessons.get(view.id) : undefined;
+  const course = view.kind === 'course' ? courses.get(view.id) : undefined;
+  if (view.kind === 'warning') {
+    page = <AutoWarning provider={provider} onConfirm={confirmAuto} onCancel={() => go({ kind: 'new' })} />;
+  } else if (view.kind === 'review') {
+    page = <ReviewView lessons={lessons} reviews={reviews} onSaveReview={library.saveReview} />;
+  } else if (record) {
+    const parent = record.courseId && courses.get(record.courseId);
+    const klass = parent?.classes.find((k) => k.seq === record.seq);
+    const sibling = (seq) => {
+      const id = parent?.classes.find((k) => k.seq === seq)?.lessonId;
+      return id && lessons.has(id) ? () => go({ kind: 'lesson', id }) : null;
+    };
+    page = (
+      <TopicView key={record.lesson.id} record={record} provider={provider} ask={ask}
+        onSaveTopic={(lesson) => library.saveLesson(lesson, { savedAt: record.savedAt, courseId: record.courseId, seq: record.seq })}
+        onRetrySave={() => library.saveLesson(record.lesson, { savedAt: record.savedAt, courseId: record.courseId, seq: record.seq })}
+        onScore={(score) => scoreClass(record, score)}
+        course={parent && {
+          title: parent.title, seq: record.seq, total: parent.classes.length, onOpen: () => go({ kind: 'course', id: parent.id }),
+          onPrev: sibling(record.seq - 1), onNext: sibling(record.seq + 1),
+          adaptedBecause: klass?.instruction ? `This class was adapted: you scored ${Math.round(klass.adaptedFrom * 100)}% on the class before.` : '',
+        }} />
+    );
+  } else if (course) {
+    page = (
+      <CourseView course={course} lessons={lessons} onSaveCourse={library.saveCourse} onPlan={() => planCourse(course)}
+        onStart={() => library.saveCourse({ ...course, status: 'ready' })}
+        onWriteClass={(klass) => startJob('class', { courseId: course.id, seq: klass.seq })} onOpenLesson={(id) => go({ kind: 'lesson', id })} />
+    );
+  } else {
+    page = <Composer provider={provider} mode={mode} onMode={chooseMode} onLesson={(fields) => startJob('lesson', fields)} onCourse={createCourse} />;
+  }
+
+  return (
+    <div className="app">
+      <header className="masthead">
+        <div className="brand">
+          <span className="brand-monogram">&amp;</span>
+          <span className="brand-mark">.edu</span>
+        </div>
+        <span className="studio-via">Lesson Studio · {provider}{mode === 'auto' ? ' · auto' : ''}</span>
+        <div className="masthead-right">
+          {task && <span className="status status-working">Waiting for {provider}</span>}
+          <button type="button" className="btn btn-quiet btn-sm" onClick={onShowChat}>
+            <MessageSquare size={15} aria-hidden="true" />Show {provider}
+          </button>
+        </div>
+      </header>
+      <div className="workspace">
+        <nav className="sidebar" aria-label="Library">
+          <fieldset className="studio-nav" disabled={Boolean(task)}>
+            <div className="sidebar-search stack-sm">
+              <button type="button" className="btn btn-quiet studio-new" onClick={() => go({ kind: 'new' })}
+                aria-current={view.kind === 'new' ? 'page' : undefined}>
+                <Plus size={16} aria-hidden="true" />New lesson or course
+              </button>
+              <button type="button" className="btn btn-quiet studio-new" onClick={() => go({ kind: 'review' })}
+                aria-current={view.kind === 'review' ? 'page' : undefined}>
+                <RotateCcw size={16} aria-hidden="true" />Review{due > 0 && <span className="mode-count">{due}</span>}
+              </button>
+            </div>
+            {library.loading === 'loading' && <p className="sidebar-empty" role="status">Loading…</p>}
+            {library.loading === 'error' && (
+              <div className="sidebar-empty stack-sm">
+                <p role="status">Your library could not be loaded.</p>
+                <button type="button" className="btn btn-quiet btn-sm" onClick={library.reload}>Retry</button>
+              </div>
+            )}
+            {courseList.length > 0 && (
+              <div className="sidebar-group">
+                <h3>Courses</h3>
+                <ul className="studio-list">
+                  {courseList.map((c) => (
+                    <li key={c.id}>
+                      <button className="topic-link" type="button" onClick={() => go({ kind: 'course', id: c.id })}
+                        aria-current={(view.kind === 'course' && view.id === c.id) || record?.courseId === c.id ? 'page' : undefined}>
+                        <GraduationCap size={16} aria-hidden="true" />
+                        <span>
+                          {c.title}
+                          <span className="topic-meta">{c.classes.length
+                            ? `${c.classes.filter((k) => k.lessonId).length} of ${c.classes.length} classes`
+                            : c.status === 'diagnostic' ? 'Diagnostic quiz' : 'Starting'}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="sidebar-group">
+              <h3>Lessons</h3>
+              {standalone.length === 0 && library.loading === 'ready' && <p className="sidebar-empty">No lessons yet.</p>}
+              <ul className="studio-list">
+                {standalone.map(({ lesson, savedAt, state }) => (
+                  <li key={lesson.id}>
+                    <button className="topic-link" type="button" onClick={() => go({ kind: 'lesson', id: lesson.id })}
+                      aria-current={record?.lesson.id === lesson.id ? 'page' : undefined}>
+                      <BookOpen size={16} aria-hidden="true" />
+                      <span>
+                        {lesson.title}
+                        <span className="topic-meta">{state === 'saved' ? savedDate.format(savedAt) : state === 'saving' ? 'Saving…' : 'Not saved'}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </fieldset>
+        </nav>
+        <main className="main" ref={main} tabIndex={-1}>
+          <div className="page studio-page">
+            <div className="stack" hidden={Boolean(task)}>{page}</div>
+            {task && (
+              <ChatRequest key={task.requestId} provider={provider} mode={task.resumed ? 'manual' : mode} task={task}
+                onResult={finishTask} onCancel={cancelTask} onShowChat={onShowChat} />
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

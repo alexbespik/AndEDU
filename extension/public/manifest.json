@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "&.edu for ChatGPT, Gemini and Claude",
+  "description": "Adaptive &.edu courses and lessons, with quizzes, practice, flashcards, simulations and a tutor, written by your ChatGPT, Gemini or Claude chat.",
+  "version": "0.4.0",
+  "permissions": ["storage", "clipboardRead"],
+  "background": { "service_worker": "background.js" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' data:"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://gemini.google.com/app*", "https://gemini.google.com/u/*", "https://chatgpt.com/*", "https://claude.ai/new*", "https://claude.ai/chat/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["studio.html"], "matches": ["https://gemini.google.com/*", "https://chatgpt.com/*", "https://claude.ai/*"] }
+  ]
+}

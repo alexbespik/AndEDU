@@ -22,6 +22,7 @@ Started at &hacks (best Gemini API usage); continued from the original &EDU.
 - [What it does](#what-it-does)
 - [Workspaces](#workspaces)
 - [Quick start](#quick-start)
+- [ChatGPT, Gemini, and Claude browser extension](#chatgpt-gemini-and-claude-browser-extension)
 - [Use your own AI account (no API key)](#use-your-own-ai-account-no-api-key)
 - [Desktop app (macOS and Linux, v0.2.1)](#desktop-app-macos-and-linux-v021)
 - [Host it for a class or a university](#host-it-for-a-class-or-a-university)
@@ -89,6 +90,24 @@ scripts/start.sh   # backend on 127.0.0.1:8090, app on http://localhost:5173
 Sign in with a name, choose **New course**, add files and a goal.
 
 No Gemini key? Sign in with an AI account you already have instead (see the next section).
+
+## ChatGPT, Gemini, and Claude browser extension
+
+The unpacked extension brings &.edu to a [ChatGPT](https://chatgpt.com/), [Gemini](https://gemini.google.com/app)
+or [Claude](https://claude.ai/new) subscription, with no API key and no local server: lessons with key formulas, a concept
+map, quiz, practice, flashcards, speed round, timeline, simulation and tutor; adaptive courses (diagnostic, planned classes,
+easier or harder next class from your quiz score); and spaced review of missed questions.
+Run `npm run extension:build` (Node.js and `python3` required). Open `chrome://extensions` in Chrome or
+`brave://extensions` in Brave, enable **Developer mode**, and click **Load unpacked** to select `extension/dist`.
+After rebuilding, click **Reload** on its card and refresh the chat tab.
+
+Sign in to the provider and click **&.edu** at the bottom right. **Manual** mode (the default) shows each prompt to
+copy into the chat yourself; **Paste reply** brings the answer back. **Auto** mode types the prompt and reads the reply
+for you; it may break the provider's terms of use and can get the account banned, so it opens a warning first.
+
+Your goal and notes are sent as chat text to the provider; don’t include confidential material.
+Lessons, courses and quiz progress stay in this browser profile. The extension does not read credentials or run generated code.
+Running Python, drawing checks, recorded voices, XP and the second-model answer check need the full app.
 
 ## Use your own AI account (no API key)
 
