@@ -8,6 +8,7 @@ import DrawingBoard from './DrawingBoard';
 import { api } from '../lib/api';
 import { EXTRA_RENDER, EXTRA_LABEL } from '../practice/registry';
 import { ExplainAnswerButton } from './ExplainDialog';
+import { reportWrong } from '../lib/quizSession';
 
 const TYPE_LABEL = {
   fill_blank: 'Fill in the blank',
@@ -71,7 +72,7 @@ function FillBlank({ item }) {
         {item.options.map((opt, i) => (
           <button key={opt} type="button" className="choice" disabled={done} aria-pressed={pick === opt}
             data-result={done ? (opt === item.answer ? 'correct' : opt === pick ? 'wrong' : undefined) : undefined}
-            onClick={() => setPick(opt)}>
+            onClick={() => { setPick(opt); if (opt !== item.answer) reportWrong(); }}>
             <span className="key">{'ABCDEFGH'[i]}</span><span><MdInline>{opt}</MdInline></span><span />
           </button>
         ))}
@@ -110,7 +111,7 @@ function OrderSteps({ item }) {
         ))}
       </ol>
       <div className="btn-row">
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => setChecked(true)}>Check order</button>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => { if (!checked && right !== item.steps.length) reportWrong(); setChecked(true); }}>Check order</button>
         <button type="button" className="btn btn-quiet btn-sm" onClick={() => { setOrder(start); setChecked(false); }}>Reset</button>
       </div>
       {checked && <Feedback ok={right === item.steps.length} item={item} extra={right === item.steps.length ? '' : `${right} of ${item.steps.length} steps are in the right place.`} given={order.join(' -> ')} answer={item.steps.join(' -> ')} />}
@@ -126,7 +127,9 @@ function Numeric({ item }) {
     const v = parseFloat(value.replace(',', '.'));
     if (!Number.isFinite(v)) return setResult({ ok: false, extra: 'Enter a number.' });
     const tol = Math.max(Math.abs(item.answer) * (item.tolerance ?? 0.02), 1e-9);
-    setResult({ ok: Math.abs(v - item.answer) <= tol, extra: '' });
+    const ok = Math.abs(v - item.answer) <= tol;
+    setResult({ ok, extra: '' });
+    if (!ok) reportWrong();
   };
   return (
     <form className="stack-sm" onSubmit={check}>
@@ -149,7 +152,7 @@ function TrueFalse({ item }) {
       <div className="btn-row">
         {[true, false].map((v) => (
           <button key={String(v)} type="button" className={`btn ${pick === v ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-            aria-pressed={pick === v} onClick={() => setPick(v)}>{v ? 'True' : 'False'}</button>
+            aria-pressed={pick === v} onClick={() => { setPick(v); if (v !== item.answer) reportWrong(); }}>{v ? 'True' : 'False'}</button>
         ))}
       </div>
       {pick !== null && <Feedback ok={pick === item.answer} item={item} given={String(pick)} answer={String(item.answer)} />}
@@ -172,6 +175,7 @@ function CodeExercise({ item }) {
     const passed = res.ok && (res.output || '').includes('__ALL_TESTS_PASSED__');
     const error = res.timedOut ? res.error : explainError(res.error, script, code.split('\n').length);
     setResult({ ...res, error, passed, output: (res.output || '').replace('__ALL_TESTS_PASSED__\n', '').trim() });
+    if (!passed && !res.startFailed) reportWrong();  // Python failing to load is not the student's miss
     setTried(true);
     setRunning(false);
   };
@@ -238,7 +242,7 @@ function DrawExercise({ item }) {
     try {
       const image = await board.current.toPNG();
       const shapes = board.current?.getShapes ? board.current.getShapes() : [];
-      setResult(await api('/api/draw/check', {
+      const verdict = await api('/api/draw/check', {
         method: 'POST',
         body: {
           image,
@@ -248,7 +252,9 @@ function DrawExercise({ item }) {
           shapes,
           fbd_spec: item.fbd_spec || null,
         }
-      }));
+      });
+      setResult(verdict);
+      if (!verdict?.passed) reportWrong();
       setDirty(false);
     } catch (e) { setError(e.message); }
     setBusy(false);
@@ -310,7 +316,7 @@ function SolvedReporter({ ok, item }) {
 const fromRegistry = (Body) => function RegistryBody({ item, retry = true }) {
   const [ok, setOk] = useState(false);
   useReportSolved(ok, item);
-  return <Body item={item} retry={retry} onResult={(right) => right && setOk(true)} />;
+  return <Body item={item} retry={retry} onResult={(right) => { if (right) setOk(true); else if (right === false) reportWrong(); }} />;
 };
 const EXTRA = Object.fromEntries(Object.entries(EXTRA_RENDER).map(([t, Body]) => [t, fromRegistry(Body)]));
 

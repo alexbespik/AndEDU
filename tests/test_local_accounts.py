@@ -575,6 +575,36 @@ class LocalSignIn(LocalAccountsCase):
         self.assertIsNone(userkeys.UNLOCKED[uid]["key"])
         self.assertEqual(self.c.put("/api/me/gemini-key", json={"key": "has spaces in it"}, headers=headers).status_code, 401)
 
+    def test_gemini_mode_choice_survives_sign_in_and_requires_a_key_for_checked(self):
+        headers, uid = self.register("Mode Choice")
+        url = "/api/me/gemini-key"
+
+        def put(**body):
+            return self.c.put(url, json=body, headers=headers)
+
+        def mode(headers):
+            return self.c.get("/api/auth/me", headers=headers).json()["geminiMode"]
+
+        self.assertIsNone(mode(headers))
+        self.assertEqual(put(mode="checked").status_code, 422)
+        self.assertEqual(put(mode="fast").status_code, 200)
+        self.assertEqual(mode(bearer(self.login("Mode Choice").json()["token"])), "fast")
+        self.assertIsNone(db.get_secret(uid, "gemini"))
+
+        with mock.patch.object(userkeys, "check_key", return_value="invalid"):
+            self.assertEqual(put(mode="checked", key="AIza-rejected").status_code, 400)
+        self.assertEqual(mode(headers), "fast")
+
+        with mock.patch.object(userkeys, "check_key", return_value="ok"):
+            self.assertEqual(put(mode="checked", key="AIza-paid-test").status_code, 200)
+        self.assertEqual(mode(headers), "checked")
+        self.assertEqual(put(mode="fast").status_code, 200)
+        self.assertEqual(db.get_secret(uid, "gemini")["hint"], "test")
+        self.assertEqual(put(mode="checked").status_code, 200)
+        self.assertEqual(mode(headers), "checked")
+        self.assertEqual(self.c.delete(url, headers=headers).status_code, 200)
+        self.assertIsNone(mode(headers))
+
     def test_open_account_key_uses_the_device_key(self):
         headers, uid = self.register("Device Dan")
         self.assertEqual(self.c.put("/api/me/gemini-key", json={"key": "two words"}, headers=headers).status_code, 422)

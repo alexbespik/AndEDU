@@ -125,7 +125,7 @@ export default function App() {
   const [workspaceTab, setWorkspaceTab] = useState(null);  // {tab, at} for History/Languages, sent by MCP tools
   const [mathPush, setMathPush] = useState(null);  // functions or a widget sent by the assistant / MCP tools
   const [pendingPrompt, setPendingPrompt] = useState(null);
-  const [desktopKey, setDesktopKey] = useState(null);  // {reason: missing|rejected|locked|unreadable|manage|legacy} shows the key card
+  const [desktopKey, setDesktopKey] = useState(null);  // {reason} shows the Gemini setup card
   const keyCardDismissed = useRef(false);  // "Later" on a rejected key: don't reopen it on every window focus
   const legacyAsked = useRef(false);  // the computer-wide key is offered once per sign-in
   const localUser = Boolean(user?.local);
@@ -167,7 +167,7 @@ export default function App() {
         legacyAsked.current = true;
         setDesktopKey({ reason: 'legacy' });
       } else if (me.keyInvalid) setDesktopKey({ reason: 'rejected' });
-      else if (me.keyState === 'none') setDesktopKey({ reason: 'missing' });
+      else if (!me.geminiMode) setDesktopKey({ reason: 'choose' });
       else if (me.keyState === 'locked' || me.keyState === 'unreadable') setDesktopKey({ reason: me.keyState });
     });
   }, [localUser, user?.id, refreshAccount]);
@@ -746,7 +746,14 @@ export default function App() {
       {desktopKey && (
         <DesktopKeySetup key={desktopKey.reason} reason={desktopKey.reason} account={account}
           onClose={() => { keyCardDismissed.current = true; setDesktopKey(null); }}
-          onDone={(msg) => { setDesktopKey(null); if (msg) toast(msg); refreshAccount(); }} />
+          onDone={(msg) => {
+            const adopted = desktopKey.reason === 'legacy';
+            setDesktopKey(null);
+            if (msg) toast(msg);
+            refreshAccount().then((me) => {
+              if (adopted && me && !me.geminiMode) setDesktopKey({ reason: 'choose' });
+            });
+          }} />
       )}
       <div className="toast-region" aria-live="polite">
         {toasts.map((t) => <div key={t.id} className="toast">{t.text}</div>)}

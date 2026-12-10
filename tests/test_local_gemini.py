@@ -12,7 +12,7 @@ import uuid
 from types import SimpleNamespace
 from unittest import mock
 
-from google.genai.errors import ClientError
+from google.genai.errors import ClientError, ServerError
 
 import userkeys
 from local_accounts import LocalAccountsCase, local_account
@@ -63,10 +63,10 @@ class LocalGeminiBase(LocalAccountsCase):
         server._unlock_entry(uid, None)["key"] = key
         userkeys.handle_for(uid)
 
-    def call(self, uid):
+    def call(self, uid, **kwargs):
         token = server.CURRENT_USER.set(db.get_user(uid))
         try:
-            return server._real_call_gemini("Hello", role="lesson")
+            return server._real_call_gemini("Hello", role="lesson", **kwargs)
         except Exception as e:  # noqa: BLE001
             return e
         finally:
@@ -95,6 +95,7 @@ class PerKeyCalls(LocalGeminiBase):
         self.assertEqual(server.friendly_ai_error(userkeys.KeyLocked()), "Sign in again to continue.")
 
     def test_cooldown_and_grounding_pause_are_per_key(self):
+        db.set_gemini_mode(self.alice, "checked")
         self.call(self.bob)
         self.clients[f"alice-key-{self.tag}"].fail = (429, QUOTA)
         self.assertIsInstance(self.call(self.alice), ClientError)
@@ -104,6 +105,78 @@ class PerKeyCalls(LocalGeminiBase):
         self.assertEqual((bob["cooldown"], bob["grounding_paused_until"]), ({}, 0.0))
         self.assertEqual(self.call(self.bob).text, f"ok:bob-key-{self.tag}")
         self.assert_env_untouched()
+
+    def test_fast_mode_removes_search_even_with_same_key_as_checked_account(self):
+        shared_key = f"alice-key-{self.tag}"
+        self.unlock(self.bob, shared_key)
+        db.set_gemini_mode(self.alice, "checked")
+        client = self.clients[shared_key]
+        types = server.types
+        search = types.Tool(google_search=types.GoogleSearch())
+        function = types.Tool(function_declarations=[types.FunctionDeclaration(name="find_lesson")])
+        with mock.patch.object(client.models, "generate_content", wraps=client.generate_content) as generate:
+            self.call(self.alice)
+            self.assertEqual(generate.call_args.kwargs["config"].tools, [search])
+            self.call(self.bob)
+            self.assertFalse(generate.call_args.kwargs["config"].tools)
+            db.set_gemini_mode(self.bob, "fast")
+            self.call(self.bob, config=types.GenerateContentConfig(tools=[search, function]))
+            self.assertEqual(generate.call_args.kwargs["config"].tools, [function])
+
+    def test_checked_tutor_replies_without_search_when_google_is_busy(self):
+        db.set_gemini_mode(self.alice, "checked")
+        client = self.clients[f"alice-key-{self.tag}"]
+        attempts = []
+
+        def generate(*, model, contents, config):
+            attempts.append(bool(config.tools))
+            if config.tools:
+                raise ServerError(503, {"error": {"message": "Google is busy"}})
+            return SimpleNamespace(text="Ungrounded reply")
+
+        with mock.patch.object(client.models, "generate_content", generate):
+            self.assertEqual(self.call(self.alice).text, "Ungrounded reply")
+        self.assertEqual(attempts, [True, False])
+        self.assertEqual(self.state(self.alice)["grounding_paused_until"], 0)
+
+    def test_fast_skips_verification_and_checked_uses_plain_check_when_search_fails(self):
+        db.set_gemini_mode(self.bob, "fast")
+        db.set_gemini_mode(self.alice, "checked")
+        question = {"id": "q1", "question": "How many?", "options": ["One", "Two"], "correctAnswer": 0}
+        result = {"checks": [{"id": "q1", "solvedAnswer": 1, "confidence": 0.9}]}
+        sources = [{"title": "Source", "uri": "https://example.org"}]
+
+        async def verify(uid):
+            token = server.CURRENT_USER.set(db.get_user(uid))
+            try:
+                return (await server.verify_questions([question], "context"))[0]
+            finally:
+                server.CURRENT_USER.reset(token)
+
+        with mock.patch.object(server, "GROUNDED_CHECKS", True), \
+                mock.patch.object(server, "grounded_json", return_value=(result, sources)) as search, \
+                mock.patch.object(server, "gemini_json", return_value=result) as plain:
+            self.assertEqual(asyncio.run(verify(self.bob)), question)
+            search.assert_not_awaited()
+            plain.assert_not_awaited()
+            grounded = asyncio.run(verify(self.alice))
+            self.assertEqual((grounded["correctAnswer"], grounded["check"]["sources"]), (1, sources))
+            plain.assert_not_awaited()
+            search.side_effect = ServerError(503, {"error": {"message": "Google is busy"}})
+            ungrounded = asyncio.run(verify(self.alice))
+            self.assertEqual((ungrounded["correctAnswer"], ungrounded["check"]["sources"]), (1, []))
+            plain.assert_awaited_once()
+
+    def test_fast_philin_factcheck_stops_before_any_google_request(self):
+        db.set_gemini_mode(self.bob, "fast")
+        with mock.patch.object(server, "grounded_json", side_effect=AssertionError("Fast mode must not use Search")) as search, \
+                TestClient(server.app, base_url=LOCAL) as c:
+            reply = c.post("/api/philin/factcheck", headers=self.bob_h, json={
+                "claims": [{"id": "claim1", "kind": "empirical", "text": "The Moon has a magnetic field."}],
+            })
+        search.assert_not_awaited()
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assertEqual(reply.json()["results"]["claim1"]["reason"], "search_unavailable")
 
     def test_rejected_key_is_per_key_and_its_event_goes_to_the_owner_only(self):
         self.clients[f"alice-key-{self.tag}"].fail = (400, INVALID)

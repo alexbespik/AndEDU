@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Flame, RotateCcw, ArrowRight, Loader2, Check, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { emitRewards } from '../lib/engage';
+import { reportAnswer } from '../lib/quizSession';
 import Md, { MdInline } from './Md';
 import LoadingPanel from './LoadingPanel';
 
@@ -34,12 +35,14 @@ export default function ReviewSession({ userId, onDone }) {
       const ok = pick === q.key;
       setResult({ correct: ok, correctAnswer: q.key, explanation: q.explanation, retry: true });
       setCombo((c) => (ok ? c + 1 : 0));
+      reportAnswer(ok);
       return;
     }
     setBusy(true);
     try {
       const r = await api(`/api/review/${userId}/answer`, { method: 'POST', body: { topicId: q.topicId, questionId: q.questionId, selected: pick } });
       setResult(r);
+      reportAnswer(r.correct);
       emitRewards(r.rewards);
       setCombo((c) => (r.correct ? c + 1 : 0));
       setStats((s) => ({ right: s.right + (r.correct ? 1 : 0), answered: s.answered + 1, mastered: s.mastered + (r.mastered ? 1 : 0), xp: s.xp + (r.rewards?.xp || 0) }));

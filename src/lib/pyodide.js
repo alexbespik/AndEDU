@@ -55,7 +55,7 @@ function getWorker() {
   return worker;
 }
 
-/** Runs code + tests; resolves {ok, output, error, timedOut}. The first run also downloads Pyodide (~10 MB). */
+/** Runs code + tests; resolves {ok, output, error, timedOut, startFailed} (startFailed: Python never got to run the code). The first run also downloads Pyodide (~10 MB). */
 export function runPython(code, { timeoutMs = 8000, firstRunTimeoutMs = 60000 } = {}) {
   const firstRun = !worker;
   const w = getWorker();
@@ -63,14 +63,14 @@ export function runPython(code, { timeoutMs = 8000, firstRunTimeoutMs = 60000 } 
     const timer = setTimeout(() => {
       w.terminate();
       worker = null;  // next run starts a fresh interpreter
-      resolve({ ok: false, timedOut: true, output: '', error: 'Stopped after a few seconds: is there an infinite loop?' });
+      resolve({ ok: false, timedOut: true, startFailed: firstRun, output: '', error: 'Stopped after a few seconds: is there an infinite loop?' });
     }, firstRun ? firstRunTimeoutMs : timeoutMs);
     w.onmessage = (e) => { clearTimeout(timer); resolve(e.data); };
     w.onerror = (e) => {
       clearTimeout(timer);
       w.terminate();
       worker = null;
-      resolve({ ok: false, output: '', error: e.message || 'Python could not start (offline?)' });
+      resolve({ ok: false, startFailed: true, output: '', error: e.message || 'Python could not start (offline?)' });
     };
     w.postMessage({ code });
   });

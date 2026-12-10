@@ -74,7 +74,7 @@ class JobLog(unittest.TestCase):
 
 
 class BuildClassSteps(SprintBase):
-    def test_build_reports_fixed_labels_only(self):
+    def test_build_does_not_report_a_check_that_returned_no_verdict(self):
         user_id = db.get_or_create_user(f"Logger {uuid.uuid4().hex[:6]}")["id"]
         course = db.create_course(user_id, "Kinematics sprint", "explain my homework", "Problem 1. A cart...", [], "problem_sprint")
         db.update_course(course["id"], status="ready", concepts=[{"id": "kin", "name": "Kinematics", "summary": ""}])
@@ -87,7 +87,7 @@ class BuildClassSteps(SprintBase):
             return lesson_reply()
         with mock.patch.object(server, "gemini_json", fake_json):
             server.asyncio.run(server.build_class(course, klass, [klass], on_step=steps.append))
-        self.assertEqual(steps, ["Lesson written", "Quiz answers checked"])
+        self.assertEqual(steps, ["Lesson written"])
         secrets = [s for p in PROBLEM["parts"] for s in p["steps"]] + [str(p["answer"]) for p in PROBLEM["parts"]]
         self.assertFalse([s for s in secrets if s in json.dumps(steps)])
 

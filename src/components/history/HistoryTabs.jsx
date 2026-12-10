@@ -8,6 +8,7 @@ import { OutlineMap } from './OutlineMap';
 import { MAP_NAMES, MAP_LABEL, collect, centuryOf, lonLatToFraction, clusterPoints, ANCHOR_CITIES } from './historyUtil';
 import { reportXp, reportActivity } from '../../lib/engage';
 import { localDay } from '../../lib/api';
+import { reportWrong } from '../../lib/quizSession';
 import '../../styles/history.css';
 
 const xpFor = (item) => (ok) => { if (ok) reportXp('practice_correct', `hist:${item.topicId}:${item.id}`); };
@@ -18,7 +19,7 @@ function PracticePanel({ item, onResult, retry = true }) {
     <section className="panel stack-sm" aria-label={HISTORY_LABEL[item.type]}>
       <p className="hint">{HISTORY_LABEL[item.type]}{item.topicTitle ? ` · ${item.topicTitle}` : ''}</p>
       {item.prompt && <div className="question">{item.prompt}</div>}
-      <Body item={item} topicId={item.topicId} retry={retry} onResult={(ok, given) => { xpFor(item)(ok); onResult?.(ok, given); }} />
+      <Body item={item} topicId={item.topicId} retry={retry} onResult={(ok, given) => { xpFor(item)(ok); if (ok === false) reportWrong(); onResult?.(ok, given); }} />
     </section>
   );
 }

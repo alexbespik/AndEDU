@@ -112,7 +112,7 @@ export default function AccountMenu({ user, online, onSignOut }) {
           {(local || window.sciedu?.isDesktop) && (
             <button type="button" role="menuitem" className="account-item"
               onClick={() => { setOpen(false); window.dispatchEvent(new CustomEvent('sciedu:key-setup')); }}>
-              <KeyRound size={15} aria-hidden="true" /> {local ? 'My Gemini key…' : 'Gemini API key…'}
+              <KeyRound size={15} aria-hidden="true" /> Gemini settings…
             </button>
           )}
           {local && me && (
@@ -191,7 +191,7 @@ export default function AccountMenu({ user, online, onSignOut }) {
               <Users size={15} aria-hidden="true" /> Accounts on this computer…
             </button>
           )}
-          {!local && authRequired === false && !window.sciedu?.isDesktop && (
+          {((!local && authRequired === false) || (local && me?.isAdmin)) && (
             <button type="button" role="menuitem" className="account-item" onClick={() => { setOpen(false); setConnectOpen(true); }}>
               <Plug size={15} aria-hidden="true" /> Connect AI (agy, Codex, Copilot)…
             </button>

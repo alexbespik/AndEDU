@@ -4,8 +4,9 @@ import Md, { MdInline } from './Md';
 import { api } from '../lib/api';
 import { reportActivity, reportXp } from '../lib/engage';
 import { speak, noVoiceHelp } from '../lib/speech';
+import { gradeStyle } from '../lib/gradeColor';
 import { answerIndex } from './QuizEngine';
-import { quizSession } from '../lib/quizSession';
+import { quizSession, reportWrong } from '../lib/quizSession';
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -129,6 +130,7 @@ export function SpeedRound({ quiz = [], topicId, userId }) {
     unfinished.current = true;
     // games never change the class quiz score: XP here, and the round's result goes to the practice & games score
     if (ok) reportXp('practice_correct', `${topicId}:speed:${q.id ?? i}`);
+    else reportWrong();
   };
   const next = () => {
     if (i + 1 < qs.length) begin(i + 1);
@@ -247,6 +249,7 @@ export function TimelineView({ events = [], topicId, initialMode = 'view', onChe
               const inPlace = order.filter((e, k) => k === 0 || order[k - 1].year <= e.year).length;
               reportActivity(topicId, 'timeline', inPlace, order.length);
               if (inPlace === order.length) reportXp('practice_correct', `${topicId}:timeline`);
+              else reportWrong();
               onChecked?.(inPlace, order.length);  // optional: History > Games scores the round
             }}>Check order</button>
               : <button type="button" className="btn btn-quiet" onClick={() => { setMode('view'); setTimeout(() => setMode('challenge'), 0); }}><RotateCcw size={14} /> New set</button>}
@@ -269,7 +272,7 @@ export function MatchPairs({ item, onSolved }) {
   const tryMatch = (r) => {
     if (sel === null) return;
     if (item.pairs[sel][1] === r) { setMatched((m) => ({ ...m, [sel]: r })); setSel(null); }
-    else { setWrong(r); setTimeout(() => setWrong(null), 600); }
+    else { setWrong(r); setTimeout(() => setWrong(null), 600); reportWrong(); }
   };
   return (
     <div className="stack-sm">
@@ -314,17 +317,17 @@ export function ScoreStrip({ topicId, userId }) {
     <div className="score-strip" role="group" aria-label="Scores">
       {s.quizCounts && (
         <div className="score-box">
-          <span className="score-val num">{pct(s.quizScore)}</span>
+          <span className="score-val num" style={gradeStyle(s.quizScore * 100)}>{pct(s.quizScore)}</span>
           <span className="hint">Quiz score · counts toward this class and how the next class adapts</span>
         </div>
       )}
       <div className="score-box score-box-alt">
-        <span className="score-val num">{pct(s.activityScore)}</span>
+        <span className="score-val num" style={gradeStyle(s.activityScore * 100)}>{pct(s.activityScore)}</span>
         <span className="hint">Practice &amp; games · separate, never changes your quiz score</span>
         {Object.keys(s.activities || {}).length > 0 && (
           <span className="score-kinds">
             {Object.entries(s.activities).map(([k, v]) => (
-              <span key={k} className="chip">{KIND_LABEL[k] || k} {pct(v.best)}{k === 'speed' && v.points ? ` · ${v.points} pts` : ''}</span>
+              <span key={k} className="chip" style={gradeStyle(v.best * 100)}>{KIND_LABEL[k] || k} {pct(v.best)}{k === 'speed' && v.points ? ` · ${v.points} pts` : ''}</span>
             ))}
           </span>
         )}

@@ -26,8 +26,9 @@ import { confirmGeminiUpload, handleUploadConsentError } from '../lib/consent';
 import { runPython } from '../lib/pyodide';
 import { explainError } from '../lib/explainError';
 import PenguinShadow from './PenguinShadow';
+import { MdInline } from './Md';
 import { stemKitOf } from './kits';
-import { quizSession } from '../lib/quizSession';
+import { quizSession, reportAnswer, reportWrong } from '../lib/quizSession';
 
 // ---------------------------------------------------------------------------
 // DEFAULT CURRICULA: CODE MODE & MATH MODE
@@ -2038,6 +2039,7 @@ const EduIDE = ({
         `[MISMATCH] Inserted '${option}'. Does not satisfy mathematical/logical invariant.`,
         `[HINT] ${currentProblem.concept_hint || "Review the step and re-evaluate."}`
       ]);
+      reportWrong();
 
     }
   };
@@ -2057,6 +2059,7 @@ const EduIDE = ({
     // Only the first answer to each question goes to the API, right or wrong (like QuizEngine): the class score
     // uses each question's latest attempt, so recording retries would let click-through guessing reach 100%
     // and adapt_next_class would never ease off. Misses feed spaced review. Retries stay local.
+    reportAnswer(isCorrect);  // every pick gets its line, retries too; only the first one is recorded below
     const questionId = currentProblem._rawQuiz?.id ?? currentProblem.id;
     const submitKey = `${classTopic?.id}:${questionId}`;
     if (classTopic?.id && (currentProblem._isQuizItem || currentProblem._rawQuiz) && !submittedQuizRef.current.has(submitKey)) {
@@ -2068,7 +2071,6 @@ const EduIDE = ({
         selected: optIdx,
         isCorrect: Boolean(isCorrect)
       };
-      window.dispatchEvent(new CustomEvent('andedu:quiz', { detail: { correct: Boolean(isCorrect) } }));
       api('/api/quiz/submit', { method: 'POST', body: record })
         .then(r => emitRewards(r?.rewards))
         .catch(() => {});
@@ -2871,7 +2873,7 @@ except Exception:
               </span>
             )}
             <span style={{ fontSize: '11px', color: theme.textMuted }}>
-              {currentProblem?.guiding_question || "Write and verify your algorithmic implementation below."}
+              <MdInline>{currentProblem?.guiding_question || "Write and verify your algorithmic implementation below."}</MdInline>
             </span>
           </div>
 
@@ -2980,6 +2982,8 @@ except Exception:
       flexDirection: 'column',
       height: '100%', 
       width: '100%', 
+      minWidth: 0,
+      maxWidth: '100%',
       backgroundColor: theme.bgApp, 
       color: theme.textMain, 
       overflow: 'hidden',
@@ -3408,7 +3412,7 @@ except Exception:
       </div>
 
       {/* 2. CENTER PANEL: TABS, WORKSPACE CANVAS & TERMINAL (FLEX: 1) */}
-      <main style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: '300px', overflow: 'hidden' }}>
+      <main style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' }}>
         
         {/* Editor Tabs Bar */}
         <div style={{ height: '36px', backgroundColor: theme.bgHeader, display: 'flex', alignItems: 'center', borderBottom: `1px solid ${theme.borderContrast}`, overflowX: 'auto', whiteSpace: 'nowrap', flexShrink: 0 }}>
@@ -3455,31 +3459,31 @@ except Exception:
             <span>README.md (Theory)</span>
           </div>
 
-          <div style={{ marginLeft: 'auto', paddingRight: '14px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ marginLeft: 'auto', padding: '4px 14px 4px 0', display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '6px 10px', minWidth: 0, fontFamily: 'var(--font-body, inherit)' }}>
             <span style={{ fontSize: '11px', color: theme.accentGreen, fontWeight: 700 }}>
               XP: {totalXp}
             </span>
             <span style={{ fontSize: '11px', color: theme.accentYellow, backgroundColor: theme.bgCardAlt, padding: '2px 8px', borderRadius: '3px', border: `1px solid ${theme.border}` }}>
               Tier {currentLevel}
             </span>
-            <button type="button" className="btn btn-quiet btn-sm" onClick={() => setMentorOpen(o => !o)} aria-pressed={mentorOpen}>
+            <button type="button" className="btn btn-quiet btn-sm" style={{ fontFamily: 'inherit', fontSize: 12, letterSpacing: 0, textTransform: 'none' }} onClick={() => setMentorOpen(o => !o)} aria-pressed={mentorOpen}>
               {mentorOpen ? 'Hide mentor' : 'Show mentor'}
             </button>
             {classTopic && onOpenTools && ideStemKit && (
-              <button type="button" className="btn btn-quiet btn-sm" onClick={() => onOpenTools(ideStemKit)}>Kit tools</button>
+              <button type="button" className="btn btn-quiet btn-sm" style={{ fontFamily: 'inherit', fontSize: 12, letterSpacing: 0, textTransform: 'none' }} onClick={() => onOpenTools(ideStemKit)}>Kit tools</button>
             )}
             {classTopic && onOpenExercises && (classTopic.practice || []).some((p) => p?.type !== 'code') && (
-              <button type="button" className="btn btn-quiet btn-sm" onClick={() => onOpenExercises(classTopic.id)}>Open this lesson's exercises</button>
+              <button type="button" className="btn btn-quiet btn-sm" style={{ fontFamily: 'inherit', fontSize: 12, letterSpacing: 0, textTransform: 'none' }} onClick={() => onOpenExercises(classTopic.id)}>Lesson exercises</button>
             )}
           </div>
         </div>
 
         {/* Guided Roadmap & Problem Statement Bar */}
         <div style={{ padding: '10px 16px', backgroundColor: theme.bgPanel, borderBottom: `1px solid ${theme.border}`, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ fontSize: '13px', color: theme.textMain, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
+            <div style={{ minWidth: 0, fontSize: '13px', color: theme.textMain, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ color: theme.accentPink }}>#{activeProblemIndex + 1}</span>
-              <span>{(appMode === 'math' || currentProblem?.mode === 'math') ? <MathFormula math={currentProblem?.guiding_question} inline={true} /> : currentProblem?.guiding_question}</span>
+              <span style={{ minWidth: 0, lineHeight: 1.45 }}><MdInline>{currentProblem?.guiding_question || ''}</MdInline></span>
             </div>
 
             <button
@@ -3857,7 +3861,7 @@ except Exception:
         <div style={{ height: '36px', padding: '0 14px', borderBottom: `1px solid ${theme.borderContrast}`, display: 'flex', alignItems: 'center', gap: '8px', backgroundColor: theme.bgHeader }}>
           <Sparkles size={14} color={theme.accentYellow} />
           <span style={{ fontSize: '12px', fontWeight: 700, color: theme.textMain }}>Socratic Mentor</span>
-          <span style={{ marginLeft: 'auto', fontSize: '10px', color: theme.accentGreen }}>● Leading Session</span>
+          <span style={{ marginLeft: 'auto', fontSize: '10px', color: theme.accentGreen, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>● Leading</span>
         </div>
 
         {/* Chat History with Active Briefings & Guided Action Pills */}
