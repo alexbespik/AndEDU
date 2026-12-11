@@ -133,22 +133,23 @@ function ManualSteps({ provider, task, onResult, onCancel, onShowChat }) {
 }
 
 /** Auto mode: the content script sends the prompt in the open chat and returns the finished reply. */
-function AutoRun({ provider, task, onResult, onCancel, onManual, onShowChat }) {
+function AutoRun({ provider, task, debuggerInput, onResult, onCancel, onManual, onShowChat }) {
   const [status, setStatus] = useState('');
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState(task.resumed ? 'Unfinished request. Look for its reply first to avoid sending it twice.' : '');
+  const [attempt, setAttempt] = useState(task.resumed ? null : { readOnly: false });
   const running = useRef(null);
   const heading = useHeadingFocus();
   const latest = useRef(onResult);
   latest.current = onResult;
 
   useEffect(() => {
+    if (!attempt) return;
     const controller = new AbortController();
     running.current = controller;
     setError('');
     setStatus('Preparing…');
     generateChatReply(task.prompt, task.requestId, {
-      signal: controller.signal,
+      signal: controller.signal, debuggerInput, readOnly: attempt.readOnly,
       onStatus: (message) => { if (!controller.signal.aborted) setStatus(message); },
     }).then((text) => {
       if (controller.signal.aborted) return;
@@ -167,7 +168,7 @@ function AutoRun({ provider, task, onResult, onCancel, onManual, onShowChat }) {
       setError(failure instanceof Error ? failure.message : `${provider} did not answer.`);
     });
     return () => controller.abort();
-  }, [attempt, task, provider]);
+  }, [attempt, task, provider, debuggerInput]);
 
   function stop() {
     running.current?.abort();
@@ -183,7 +184,8 @@ function AutoRun({ provider, task, onResult, onCancel, onManual, onShowChat }) {
           <>
             <p className="notice notice-bad" role="alert">{error}</p>
             <div className="btn-row">
-              <button type="button" className="btn btn-primary" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+              <button type="button" className="btn btn-primary" onClick={() => setAttempt({ readOnly: true })}>Read latest reply</button>
+              <button type="button" className="btn btn-secondary" onClick={() => setAttempt({ readOnly: false })}>Send again</button>
               <button type="button" className="btn btn-secondary" onClick={onManual}>Copy and paste instead</button>
               <button type="button" className="btn btn-quiet" onClick={onShowChat}>Show {provider}</button>
               <button type="button" className="btn btn-quiet" onClick={onCancel}>Cancel</button>
@@ -195,14 +197,17 @@ function AutoRun({ provider, task, onResult, onCancel, onManual, onShowChat }) {
             <button type="button" className="btn btn-quiet btn-sm" onClick={stop}>Stop waiting</button>
           </div>
         )}
-        <p className="hint">Keep a new, empty {provider} chat open in this tab while it works.</p>
+        <p className="hint">Keep this tab open. Auto uses a new chat or continues the conversation it started here.
+          {debuggerInput && ' Chrome debugger attaches only while entering the prompt.'}</p>
       </div>
     </section>
   );
 }
 
 export default function ChatRequest({ provider, mode, task, onResult, onCancel, onShowChat }) {
-  const [manual, setManual] = useState(mode === 'manual');
+  // A settings change in another tab must never restart an in-flight request.
+  const [transport, setTransport] = useState(mode);
   const props = { provider, task, onResult, onCancel, onShowChat };
-  return manual ? <ManualSteps {...props} /> : <AutoRun {...props} onManual={() => setManual(true)} />;
+  return transport === 'manual' ? <ManualSteps {...props} />
+    : <AutoRun {...props} debuggerInput={transport === 'debugger'} onManual={() => setTransport('manual')} />;
 }

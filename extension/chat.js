@@ -60,13 +60,27 @@ function providerNeedsAttention(provider) {
   return false;
 }
 
-function preflight(provider, expectedComposer) {
+// Only continue a conversation this launcher started and saw finish. Never adopt an
+// existing chat on reload, after a navigation, or after a user adds another turn.
+function turns(provider) {
+  return document.querySelectorAll(`${provider.user}, ${provider.assistant}`);
+}
+
+function samePrefix(current, previous) {
+  return current.length >= previous.length && Array.prototype.every.call(previous, (node, i) => current[i] === node);
+}
+
+function preflight(provider, previous, expectedComposer) {
   if (providerNeedsAttention(provider)) throw new Error(INTERRUPTED);
   const composer = onlyVisible(document, provider.composer);
   const inputArea = composer?.closest(provider.composerRoot);
   if (busy(provider, inputArea, null)) throw new Error(WORKING);
-  if (document.querySelector(`${provider.user}, ${provider.assistant}`) ||
-      (provider.isNewChat && !provider.isNewChat(location.pathname))) throw new Error(NOT_EMPTY);
+  const current = turns(provider);
+  if (previous) {
+    if (location.pathname !== previous.path || current.length !== previous.nodes.length ||
+        !samePrefix(current, previous.nodes) || previous.message.innerText !== previous.text ||
+        !previous.message.isConnected) throw new Error(OTHER_CHAT);
+  } else if (current.length || !provider.isNewChat(location.pathname)) throw new Error(NOT_EMPTY);
   if (!inputArea || !available(composer) || composer.readOnly || (expectedComposer && composer !== expectedComposer)) {
     throw new Error(NO_COMPOSER);
   }
@@ -101,24 +115,31 @@ function composerHasPrompt(composer, prompt) {
   return lines.join('\n').replaceAll('\u00a0', ' ') === expected;
 }
 
-function insertPrompt(provider, composer, prompt, signal) {
-  composer.focus({ preventScroll: true });
-  preflight(provider, composer);
-  signal?.throwIfAborted();
-  if (document.activeElement !== composer || !emptyComposer(composer)) throw new Error(INPUT_CHANGED);
-  document.execCommand('insertText', false, prompt);
-  if (composer.localName === 'textarea' && composer.value === '') {
-    preflight(provider, composer);
+async function insertPrompt(check, composer, prompt, signal, debugInsert) {
+  function confirm() {
     signal?.throwIfAborted();
-    if (document.activeElement !== composer) throw new Error(INPUT_CHANGED);
+    check();
+    if (document.activeElement !== composer || !emptyComposer(composer)) throw new Error(INPUT_CHANGED);
+    return prompt;
+  }
+  composer.focus({ preventScroll: true });
+  confirm();
+  if (debugInsert) {
+    await debugInsert(confirm);
+    signal?.throwIfAborted();
+  } else {
+    document.execCommand('insertText', false, prompt);
+  }
+  if (!debugInsert && composer.localName === 'textarea' && composer.value === '') {
+    confirm();
     composer.setRangeText(prompt, 0, 0, 'end');
     composer.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: prompt }));
   }
   if (!composerHasPrompt(composer, prompt)) throw new Error(INPUT_CHANGED);
 }
 
-function sendButton(provider, composer, prompt) {
-  preflight(provider, composer);
+function sendButton(provider, composer, prompt, check) {
+  check();
   if (!composerHasPrompt(composer, prompt)) throw new Error(INPUT_CHANGED);
   const button = onlyVisible(composer.closest(provider.composerRoot), provider.send);
   return button && available(button) ? button : undefined;
@@ -189,11 +210,15 @@ export function createReplyTracker(requestId, { requireIdle = false } = {}) {
   };
 }
 
-function replySnapshot(provider, inputArea) {
+function replySnapshot(provider, inputArea, baseline, readOnly) {
   if (providerNeedsAttention(provider)) throw new Error(INTERRUPTED);
-  const responses = document.querySelectorAll(provider.assistant);
-  if (responses.length > 1 || document.querySelectorAll(provider.user).length > 1) throw new Error(OTHER_CHAT);
-  const response = responses[0];
+  const current = turns(provider);
+  const offset = baseline.length;
+  if (!readOnly && (!samePrefix(current, baseline) || current.length > offset + 2 ||
+      (current[offset] && !current[offset].matches(provider.user)) ||
+      (current[offset + 1] && !current[offset + 1].matches(provider.assistant)))) throw new Error(OTHER_CHAT);
+  const last = current[current.length - 1];
+  const response = (readOnly || current.length > offset) && last?.matches(provider.assistant) ? last : null;
   const streaming = busy(provider, inputArea, response);
   if (streaming || !response) return { streaming };
   const message = onlyVisible(response, provider.message);
@@ -202,7 +227,7 @@ function replySnapshot(provider, inputArea) {
   // Language labels and copy controls are outside the actual code.
   const code = onlyVisible(message, 'pre code, pre:not(:has(code))');
   return {
-    message,
+    message, nodes: current,
     text: code ? code.innerText : renderedText,
     renderedText,
     streaming,
@@ -211,32 +236,47 @@ function replySnapshot(provider, inputArea) {
   };
 }
 
-export async function generateChatReply(provider, prompt, requestId, { signal, onStatus } = {}) {
+export async function generateChatReply(provider, prompt, requestId, {
+  signal, onStatus, session = {}, debugInsert, readOnly = false,
+} = {}) {
   signal?.throwIfAborted();
-  onStatus?.(`Preparing the prompt in ${provider.label}…`, 'preparing');
-  const composer = preflight(provider);
-  if (!emptyComposer(composer)) throw new Error(DRAFT);
-  const expectedPrompt = prompt.replace(/\r\n?/g, '\n');
-  insertPrompt(provider, composer, expectedPrompt, signal);
-  await waitFor(() => sendButton(provider, composer, expectedPrompt), {
-    signal, timeout: 5000, interval: 100, timeoutError: () => NO_SEND,
-  });
+  let inputArea;
+  let baseline = [];
+  if (!readOnly) {
+    onStatus?.(debugInsert ? `Connecting Chrome debugger to ${provider.label} for text input…` : `Preparing the prompt in ${provider.label}…`, 'preparing');
+    const previous = provider.isNewChat(location.pathname) && !turns(provider).length ? null : session.previous;
+    const composer = preflight(provider, previous);
+    if (!emptyComposer(composer)) throw new Error(DRAFT);
+    const check = () => preflight(provider, previous, composer);
+    const expectedPrompt = prompt.replace(/\r\n?/g, '\n');
+    await insertPrompt(check, composer, expectedPrompt, signal, debugInsert);
+    const findSend = () => sendButton(provider, composer, expectedPrompt, check);
+    await waitFor(findSend, { signal, timeout: 5000, interval: 100, timeoutError: () => NO_SEND });
 
-  onStatus?.(`Sending the prompt to ${provider.label}…`, 'sending');
-  signal?.throwIfAborted();
-  const button = sendButton(provider, composer, expectedPrompt);
-  if (!button) throw new Error(NO_SEND);
-  const inputArea = composer.closest(provider.composerRoot);
-  button.click();
+    onStatus?.(`Sending the prompt to ${provider.label}…`, 'sending');
+    signal?.throwIfAborted();
+    const button = findSend();
+    if (!button) throw new Error(NO_SEND);
+    baseline = previous?.nodes ?? [];
+    session.previous = null;
+    inputArea = composer.closest(provider.composerRoot);
+    button.click();
+  }
 
-  onStatus?.(`Waiting for ${provider.label}’s reply…`, 'waiting');
+  onStatus?.(readOnly ? `Looking for this reply in ${provider.label}…` : `Waiting for ${provider.label}’s reply…`, 'waiting');
   const track = createReplyTracker(requestId, provider);
   let lastSnapshot;
   return waitFor((now) => {
-    const scope = inputArea.isConnected ? inputArea : onlyVisible(document, provider.composer)?.closest(provider.composerRoot);
-    lastSnapshot = replySnapshot(provider, scope);
-    return track(lastSnapshot, now);
+    const scope = inputArea?.isConnected ? inputArea : onlyVisible(document, provider.composer)?.closest(provider.composerRoot);
+    lastSnapshot = replySnapshot(provider, scope, baseline, readOnly);
+    const result = track(lastSnapshot, now);
+    if (result && !readOnly) {
+      session.previous = {
+        path: location.pathname, nodes: lastSnapshot.nodes, message: lastSnapshot.message, text: lastSnapshot.renderedText,
+      };
+    }
+    return result;
   }, {
-    signal, timeout: 180_000, interval: 180, timeoutError: () => lastSnapshot?.text ? NO_LESSON : REPLY_TIMEOUT,
+    signal, timeout: readOnly ? 8000 : 180_000, interval: 180, timeoutError: () => lastSnapshot?.text ? NO_LESSON : REPLY_TIMEOUT,
   });
 }

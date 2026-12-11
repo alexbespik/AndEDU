@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import studyTools from './studyToolsPlugin.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const katexDir = path.dirname(createRequire(import.meta.resolve('rehype-katex')).resolve('katex/package.json'));
@@ -25,7 +27,16 @@ export default defineConfig(({ mode }) => {
   return {
     root: here,
     base: './',
-    plugins: [react(), {
+    plugins: [react(), studyTools(), mode === 'debugger' && {
+      // Chrome forbids debugger in optional_permissions. Rebuild in place to keep the unpacked ID and library.
+      name: 'andedu-debugger-manifest',
+      writeBundle({ dir }) {
+        const manifest = JSON.parse(readFileSync(path.join(here, 'public/manifest.json'), 'utf8'));
+        manifest.name += ' (debugger edition)';
+        manifest.permissions.push('debugger');
+        writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+      },
+    }, {
       name: 'andedu-lesson-prompt',
       resolveId: (id) => id === virtualId ? `\0${id}` : null,
       load(id) {
@@ -36,7 +47,10 @@ export default defineConfig(({ mode }) => {
         return `export default ${JSON.stringify(JSON.parse(prompt))}`;
       },
     }],
-    resolve: { alias: [{ find: /^katex(?=\/|$)/, replacement: katexDir }] },
+    resolve: { alias: [
+      { find: /^katex(?=\/|$)/, replacement: katexDir },
+      { find: /^(?:\.\.\/)+lib\/engage(?:\.js)?$/, replacement: path.join(here, 'progress.js') },
+    ] },
     build: {
       target: 'chrome120',
       outDir: 'dist',

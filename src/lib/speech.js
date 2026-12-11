@@ -4,6 +4,7 @@
 import { authFetch } from './api';
 
 const PREF_KEY = 'andedu_voice_by_lang';
+const localOnly = globalThis.location?.protocol === 'chrome-extension:';
 const QUALITY = [/premium/i, /enhanced/i, /neural|natural/i, /google/i, /siri/i, /microsoft .* online/i];
 // novelty voices on macOS that read every language badly
 const NOVELTY = /albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|grandma|grandpa|eddy|flo|reed|rocko|sandy|shelley/i;
@@ -40,7 +41,7 @@ export async function voicesFor(lang) {
     return (q < 0 ? 10 : q) + (NOVELTY.test(v.name) ? 50 : 0);
   };
   return (await loadVoices())
-    .filter((v) => base(v.lang) === b)
+    .filter((v) => base(v.lang) === b && (!localOnly || v.localService))
     .sort((a, c) => rank(a) - rank(c) || a.name.localeCompare(c.name));
 }
 
@@ -95,7 +96,7 @@ export async function speak(text, lang = 'en', { rate = 0.9, pitch = 1, onend, o
 // server says "browser" (off, capped, or an upstream error) the browser's own voice reads it instead.
 const MEMO_MAX = 60;
 const audioMemo = new Map();   // "lang|text" -> Promise<blob URL | null>
-let ttsOff = false;            // the server has no recorded voice: stop asking for this page load
+let ttsOff = localOnly;        // no recorded voice in the extension or when the server disables it
 const pausedUntil = {};       // budget ("language" | "explain") -> ms timestamp: capped or rate-limited, don't ask until then
 const CAP_PAUSE_MS = 10 * 60 * 1000;
 let current = null;            // the <audio> playing now

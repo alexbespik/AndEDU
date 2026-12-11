@@ -11,6 +11,7 @@
     "lint": "eslint src",
     "test:desktop": "node --test \"desktop/*.test.cjs\"",
     "extension:build": "vite build --config extension/vite.config.js && vite build --config extension/vite.config.js --mode bridge",
+    "extension:build:debugger": "vite build --config extension/vite.config.js --mode debugger && vite build --config extension/vite.config.js --mode bridge",
     "test:extension": "node --test \"extension/*.test.js\"",
     "desktop:dev": "npm run build && electron desktop/main.cjs",
     "desktop:stage": "scripts/desktop_stage.sh",

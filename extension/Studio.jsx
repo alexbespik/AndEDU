@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, BookOpen, GraduationCap, MessageSquare, Plus, RotateCcw, Volume2 } from 'lucide-react';
+import { ArrowUp, BookOpen, GraduationCap, MessageSquare, Plus, RotateCcw, Trophy, Wrench, Volume2 } from 'lucide-react';
 import prompts from 'virtual:andedu-lesson-prompt';
 import QuizEngine from '../src/components/QuizEngine.jsx';
+import RewardLayer from '../src/components/Rewards.jsx';
+import ErrorBoundary from '../src/components/ErrorBoundary.jsx';
+import Progress from './Progress.jsx';
+import { useProgress, reportXp } from './progress.js';
 import { TextOnlyMarkdown } from '../src/components/Md.jsx';
 import CommissarConsole from '../src/components/CommissarConsole.jsx';
 import CommissarChip from '../src/components/CommissarChip.jsx';
@@ -15,6 +19,8 @@ import { LIMITS, SUBJECTS, buildLessonPrompt, parseLessonReply } from './lesson.
 import { CLASS_COUNTS, buildCourseClassPrompt, buildCoursePlanPrompt, parseCoursePlan, recordClassScore } from './course.js';
 import { KEYS, PREFIX, get, getLibrary, remove, scheduleReview, set } from './store.js';
 
+const Psychology = React.lazy(() => import('./ReflectionTools.jsx').then(({ Psychology }) => ({ default: Psychology })));
+const debuggerEdition = chrome.runtime.getManifest().permissions.includes('debugger');
 const COMPANY = { ChatGPT: 'OpenAI', Gemini: 'Google', Claude: 'Anthropic' };
 const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
@@ -79,32 +85,47 @@ function useLibrary() {
   return { lessons, courses, reviews, loading, saveLesson, saveCourse, saveReview, reload };
 }
 
-function AutoWarning({ provider, onConfirm, onCancel }) {
-  const [understood, setUnderstood] = useState(false);
-  const heading = useRef(null);
+function AutoWarning({ provider, mode, onConfirm, onCancel }) {
+  const [understood, setUnderstood] = useState(mode !== 'manual');
+  const [debuggerInput, setDebuggerInput] = useState(mode === 'debugger');
+  const dialog = useRef(null);
   const company = COMPANY[provider] ?? `${provider}’s maker`;
-  useEffect(() => heading.current.focus(), []);
+  useEffect(() => { dialog.current.showModal(); }, []);
 
   return (
-    <section className="stack" aria-label="Auto mode warning">
-      <PageHead crumb="auto mode" title="Auto mode can get your account banned" headingRef={heading} />
+    <dialog ref={dialog} className="studio-permission" aria-label="Auto mode warning" onCancel={onCancel}>
+      <PageHead crumb="auto mode" title={`Use Auto with ${provider}?`} />
       <div className="panel stack-sm">
         <p>Auto mode types each request into {provider} for you, presses Send and reads the reply from the page.</p>
         <p className="notice notice-bad">
           This may not comply with {company}’s terms of use, which restrict automated access to {provider}. If {company} detects
           it, your account can be suspended or banned, together with any paid plan and your chat history. Use auto mode at your own risk.
         </p>
-        <p>Manual mode does the same without automation: you paste each prompt into {provider} and paste the reply back here.</p>
+        <p>Start in an empty chat. Follow-up requests in this tab share that conversation, including notes and previous answers.
+          Open a new chat to separate topics. Your choice is saved for {provider}.</p>
+        {debuggerEdition ? (
+          <>
+            <label className="studio-toggle studio-ack">
+              <input type="checkbox" checked={debuggerInput} onChange={(event) => setDebuggerInput(event.target.checked)} />
+              Use Chrome debugger for text input
+            </label>
+            <p className="hint">Chrome grants broad debugging access at install. With this switch on, Studio attaches only to this active
+              chat tab to enter the prompt, then disconnects before sending. Chrome may show a debugging banner. Leave off for standard Auto.</p>
+          </>
+        ) : <p className="hint">Standard Auto needs no debugger. If the editor ignores input, the optional debugger edition is described in the extension README.</p>}
         <label className="studio-toggle studio-ack">
           <input type="checkbox" checked={understood} onChange={(event) => setUnderstood(event.target.checked)} />
           I understand auto mode may break {company}’s rules and my account could be banned.
         </label>
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={onCancel}>Keep manual mode</button>
-          <button type="button" className="btn btn-danger" disabled={!understood} onClick={onConfirm}>Turn on auto mode</button>
+          <button type="button" className="btn btn-secondary" onClick={() => onConfirm('manual')}>{mode === 'manual' ? 'Keep manual mode' : 'Switch to Manual'}</button>
+          <button type="button" className="btn btn-danger" disabled={!understood} onClick={() => onConfirm(debuggerInput ? 'debugger' : 'auto')}>
+            {mode === 'manual' ? 'Turn on auto mode' : 'Save Auto settings'}
+          </button>
+          {mode !== 'manual' && <button type="button" className="btn btn-quiet" onClick={onCancel}>Cancel</button>}
         </div>
       </div>
-    </section>
+    </dialog>
   );
 }
 
@@ -124,6 +145,7 @@ function ReviewView({ lessons, reviews, onSaveReview }) {
         <TextOnlyMarkdown>
           <QuizEngine quiz={session} topicId="review" title="Review" localOnly sessionEvents onAnswer={({ questionId, isCorrect }) => {
             const item = session.find((q) => q.id === questionId);
+            if (isCorrect) reportXp('review_correct', questionId);
             void onSaveReview(questionId, scheduleReview(item.entry, isCorrect));
           }} />
         </TextOnlyMarkdown>
@@ -204,7 +226,7 @@ function Composer({ provider, mode, onMode, onLesson, onCourse }) {
             {notes.length > 0 && <span className="hint num">{notes.length} / {LIMITS.notes}</span>}
             <div className="studio-mode" role="group" aria-label="Mode">
               <button type="button" aria-pressed={mode === 'manual'} onClick={() => onMode('manual')}>Manual</button>
-              <button type="button" aria-pressed={mode === 'auto'} onClick={() => onMode('auto')}>Auto</button>
+              <button type="button" aria-pressed={mode !== 'manual'} onClick={() => onMode('auto')}>Auto</button>
             </div>
             <button className="btn btn-primary" type="submit">
               <ArrowUp size={16} aria-hidden="true" />{kind === 'lesson' ? 'Create lesson' : 'Start course'}
@@ -213,7 +235,7 @@ function Composer({ provider, mode, onMode, onLesson, onCourse }) {
         </fieldset>
       </form>
       {error && <p className="notice notice-bad" role="alert">{error}</p>}
-      {mode === 'auto' && (
+      {mode !== 'manual' && (
         <p className="notice notice-bad">
           Auto mode is on. It may not comply with {COMPANY[provider] ?? provider}’s terms of use, and your account could be
           banned. Use it at your own risk, or switch to Manual.
@@ -225,7 +247,7 @@ function Composer({ provider, mode, onMode, onLesson, onCourse }) {
           : 'A lesson comes with key formulas, a concept map, a quiz, practice, flashcards and a tutor. '}
         {mode === 'manual'
           ? `You copy each prompt into ${provider} yourself and paste the reply back here.`
-          : `Keep a new, empty ${provider} chat open; your goal and notes are sent to ${provider} in this tab.`}
+          : `Your goal and notes go to ${provider} in this tab. Start in an empty chat or continue this Studio conversation.`}
         {' '}Everything is kept on this device.
       </p>
     </>
@@ -236,6 +258,8 @@ export default function Studio({ provider, onShowChat }) {
   const library = useLibrary();
   const [view, setView] = useState({ kind: 'new' });
   const [mode, setMode] = useState('manual');
+  const [showWarning, setShowWarning] = useState(false);
+  const progress = useProgress();
   const [task, setTask] = useState(null);
   const main = useRef(null);
   const { lessons, courses, reviews } = library;
@@ -244,27 +268,30 @@ export default function Studio({ provider, onShowChat }) {
 
   // Auto mode comes back on load only after it was turned on through the warning for this site.
   useEffect(() => {
-    let open = true;
-    get(KEYS.mode(provider)).then((saved) => {
-      if (open && saved[KEYS.mode(provider)] === 'auto') setMode('auto');
-    }, () => {});
-    return () => { open = false; };
+    const key = KEYS.mode(provider);
+    let initial = true;
+    const update = (value) => setMode(value === 'auto' || (value === 'debugger' && debuggerEdition) ? value : 'manual');
+    const changed = (changes) => {
+      if (changes[key]) {
+        initial = false;
+        update(changes[key].newValue);
+      }
+    };
+    chrome.storage.local.onChanged.addListener(changed);
+    get(key).then((saved) => { if (initial) update(saved[key]); }, () => {});
+    return () => { initial = false; chrome.storage.local.onChanged.removeListener(changed); };
   }, [provider]);
 
-  function chooseMode(next) {
-    if (next === mode) return;
-    if (next === 'auto') {
-      go({ kind: 'warning' });
-      return;
-    }
-    setMode('manual');
-    void remove(KEYS.mode(provider)).catch(() => {});
+  function confirmMode(next) {
+    setShowWarning(false);
+    setMode(next);
+    const key = KEYS.mode(provider);
+    void (next === 'manual' ? remove(key) : set({ [key]: next })).catch(() => {});
   }
 
-  function confirmAuto() {
-    setMode('auto');
-    go({ kind: 'new' });
-    void set({ [KEYS.mode(provider)]: 'auto' }).catch(() => {});
+  function chooseMode(next) {
+    if (next === 'manual') confirmMode(next);
+    else setShowWarning(true);
   }
 
   function go(next) {
@@ -389,15 +416,17 @@ export default function Studio({ provider, onShowChat }) {
   const courseList = useMemo(() => [...courses.values()].sort((a, b) => b.createdAt - a.createdAt), [courses]);
   const due = useMemo(() => [...reviews.values()].filter((e) => e.due <= Date.now() && lessons.has(e.lessonId)).length, [reviews, lessons]);
   const commissar = useCommissar();
-  // Commissar lines: a view change is a 'tab', review waiting on the start page is 'reviewDue' (once a day); quiz and
-  // practice answers arrive as window events. There is no XP here, so no reward or streak lines.
-  useCommissarEvents({ mode: view.kind === 'new' ? 'home' : view.kind, progress: { reviewDue: due } });
+  useCommissarEvents({ mode: view.kind === 'new' ? 'home' : view.kind, progress: { ...progress, reviewDue: due } });
 
   let page;
   const record = view.kind === 'lesson' ? lessons.get(view.id) : undefined;
   const course = view.kind === 'course' ? courses.get(view.id) : undefined;
-  if (view.kind === 'warning') {
-    page = <AutoWarning provider={provider} onConfirm={confirmAuto} onCancel={() => go({ kind: 'new' })} />;
+  if (view.kind === 'tools') {
+    page = <ErrorBoundary name="study tools"><React.Suspense fallback={<p role="status">Loading study tools…</p>}>
+      <Psychology />
+    </React.Suspense></ErrorBoundary>;
+  } else if (view.kind === 'progress') {
+    page = <Progress progress={progress} />;
   } else if (view.kind === 'review') {
     page = <ReviewView lessons={lessons} reviews={reviews} onSaveReview={library.saveReview} />;
   } else if (view.kind === 'voices') {
@@ -411,6 +440,7 @@ export default function Studio({ provider, onShowChat }) {
     };
     page = (
       <TopicView key={record.lesson.id} record={record} provider={provider} ask={ask}
+        onSaveReview={library.saveReview}
         onSaveTopic={(lesson) => library.saveLesson(lesson, { savedAt: record.savedAt, courseId: record.courseId, seq: record.seq })}
         onRetrySave={() => library.saveLesson(record.lesson, { savedAt: record.savedAt, courseId: record.courseId, seq: record.seq })}
         onScore={(score) => scoreClass(record, score)}
@@ -437,8 +467,12 @@ export default function Studio({ provider, onShowChat }) {
           <span className="brand-monogram">&amp;</span>
           <span className="brand-mark">.edu</span>
         </div>
-        <span className="studio-via">Lesson Studio · {provider}{mode === 'auto' ? ' · auto' : ''}</span>
+        <span className="studio-via">Lesson Studio · {provider}</span>
         <div className="masthead-right">
+          <button type="button" className="btn btn-quiet btn-sm studio-transport" data-auto={mode !== 'manual'} disabled={Boolean(task)}
+            onClick={() => setShowWarning(true)} title="Chat mode settings">
+            {mode === 'debugger' ? 'Auto · debugger' : mode === 'auto' ? 'Auto settings' : 'Manual mode'}
+          </button>
           {task && <span className="status status-working">Waiting for {provider}</span>}
           <CommissarChip />
           <button type="button" className="btn btn-quiet btn-sm" onClick={onShowChat}>
@@ -457,6 +491,15 @@ export default function Studio({ provider, onShowChat }) {
               <button type="button" className="btn btn-quiet studio-new" onClick={() => go({ kind: 'review' })}
                 aria-current={view.kind === 'review' ? 'page' : undefined}>
                 <RotateCcw size={16} aria-hidden="true" />Review{due > 0 && <span className="mode-count">{due}</span>}
+              </button>
+              <button type="button" className="btn btn-quiet studio-new" onClick={() => go({ kind: 'tools' })}
+                aria-current={view.kind === 'tools' ? 'page' : undefined}>
+                <Wrench size={16} aria-hidden="true" />Psychology
+              </button>
+              <button type="button" className="btn btn-quiet studio-new" onClick={() => go({ kind: 'progress' })}
+                aria-current={view.kind === 'progress' ? 'page' : undefined}>
+                <Trophy size={16} aria-hidden="true" />Progress
+                {!progress.loading && !progress.error && <span className="mode-count">{progress.todayXp}/{progress.goal} XP</span>}
               </button>
               {(commissar.enabled || view.kind === 'voices') && (
                 <button type="button" className="btn btn-quiet studio-new" onClick={() => go({ kind: 'voices' })}
@@ -517,12 +560,14 @@ export default function Studio({ provider, onShowChat }) {
           <div className="page studio-page">
             <div className="stack" hidden={Boolean(task)}>{page}</div>
             {task && (
-              <ChatRequest key={task.requestId} provider={provider} mode={task.resumed ? 'manual' : mode} task={task}
+              <ChatRequest key={task.requestId} provider={provider} mode={mode} task={task}
                 onResult={finishTask} onCancel={cancelTask} onShowChat={onShowChat} />
             )}
           </div>
         </main>
       </div>
+      {showWarning && <AutoWarning provider={provider} mode={mode} onCancel={() => setShowWarning(false)} onConfirm={confirmMode} />}
+      <RewardLayer />
       <CommissarConsole />
     </div>
   );

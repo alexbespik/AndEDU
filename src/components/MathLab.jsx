@@ -282,7 +282,7 @@ export function ValuesTable({ curveName, color, tableConfig, setTableConfig, tab
   );
 }
 
-function GraphTab({ userId, incoming }) {
+export function GraphTab({ userId, incoming }) {
   const key = `andedu_math_graph_${userId}`;
   const [rows, setRows] = useState(() => store.get(key, { list: ['sin(x)', 'a*x^2 + b'], params: {} }));
   useEffect(() => {  // functions sent by the assistant replace the current list
@@ -731,7 +731,7 @@ const SNIPPETS = [
 ];
 const STARTER = '# My notes\n\nThe quadratic formula:\n\n$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$\n\nInline math works too: $e^{i\\pi} + 1 = 0$.\n';
 
-function NotebookTab({ userId }) {
+export function NotebookTab({ userId }) {
   const key = `andedu_math_notes_${userId}`;
   const [text, setText] = useState(() => store.get(key, STARTER));
   const taRef = useRef(null);
@@ -993,7 +993,7 @@ const GEOMETRY_KIT = [
 
 const ALL_KITS = [...KIT, ...GEOMETRY_KIT];
 
-function KitTab({ preview }) {
+export function KitTab({ preview }) {
   const [pick, setPick] = useState(() => (preview ? 'preview' : store.get('andedu_math_kit', 'ed')));
   useEffect(() => { if (pick !== 'preview') store.set('andedu_math_kit', pick); }, [pick]);
   useEffect(() => { if (preview) setPick('preview'); }, [preview]);

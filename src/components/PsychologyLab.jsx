@@ -25,7 +25,7 @@ function Reflect({ items }) {
   );
 }
 
-function Morale({ unit }) {
+export function Morale({ unit }) {
   return (
     <div className="stack">
       <section className="panel stack">
@@ -60,7 +60,7 @@ function PerspectiveCase({ c }) {
   );
 }
 
-function Perspective({ unit }) {
+export function Perspective({ unit }) {
   return (
     <div className="stack">
       <p className="notice notice-info">{unit.intro}</p>
@@ -69,7 +69,7 @@ function Perspective({ unit }) {
   );
 }
 
-function MoralPsychology({ unit }) {
+export function MoralPsychology({ unit }) {
   const [picked, setPicked] = useState({});
   const title = Object.fromEntries(unit.cards.map((c) => [c.id, c.title]));
   return (

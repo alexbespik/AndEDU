@@ -16,7 +16,7 @@ const GUIDES = [
   { id: 'diagonals', label: 'Diagonals', note: 'Corner to corner. Strong compositions often run a main line of movement along one.' },
 ];
 
-function Overlay({ on }) {
+export function Overlay({ on }) {
   const common = { vectorEffect: 'non-scaling-stroke' };
   return (
     <svg className="kt-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">

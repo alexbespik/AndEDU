@@ -9,6 +9,7 @@ const gemini = {
   message: 'message-content',
   alert: 'model-response .error-message',
   isNewChat: (path) => /^(?:\/u\/\d+)?\/app\/?$/.test(path),
+  hasDraft: (area) => Boolean(area.querySelector('file-preview, attachment-preview, button[aria-label^="Remove file" i], button[aria-label^="Remove attachment" i]')),
 };
 
 const chatgpt = {

@@ -53,7 +53,8 @@ function mountStudio(provider) {
   launcher.addEventListener('click', () => {
     frame.style.background = pageLook().background ?? '';
     if (!frame.isConnected) {
-      frame.src = chrome.runtime.getURL('studio.html');
+      // Only relay messages from this launcher, not another copy of the web-accessible frame.
+      frame.src = `${chrome.runtime.getURL('studio.html')}?${crypto.randomUUID()}`;
       shadow.append(frame);
     }
     launcher.hidden = true;
@@ -62,8 +63,18 @@ function mountStudio(provider) {
   });
 
   let job;
+  const session = {};
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (sender.id !== chrome.runtime.id || message?.channel !== 'andedu:chat') return false;
+    if (sender.id !== chrome.runtime.id || !frame.isConnected) return false;
+    if (message?.channel === 'andedu:confirm-input') {
+      if (job?.confirm && job.requestId === message.requestId && !frame.hidden && document.hasFocus()) {
+        const confirm = job.confirm;
+        job.confirm = null;
+        try { respond(confirm()); } catch { respond(null); } // cancelled or preflight no longer holds
+      }
+      return false;
+    }
+    if (message?.channel !== 'andedu:chat' || message.studioUrl !== frame.src) return false;
     const { action, prompt, requestId } = message;
     if (action === 'provider') {
       respond({ label: provider.label, ...pageLook() });
@@ -81,20 +92,38 @@ function mountStudio(provider) {
       } else {
         const current = { requestId, controller: new AbortController(), result: { status: 'waiting' } };
         job = current;
+        async function debugInsert(confirm) {
+          current.confirm = confirm;
+          try {
+            const result = await chrome.runtime.sendMessage({ channel: 'andedu:insert', requestId });
+            if (result?.status !== 'done') throw new Error(result?.error || 'Debugger input is unavailable. Keep this tab active or use standard Auto.');
+          } finally {
+            current.confirm = null;
+          }
+        }
         void generateChatReply(provider, prompt, requestId, {
-          signal: current.controller.signal,
+          signal: current.controller.signal, session, readOnly: message.readOnly,
+          debugInsert: message.debuggerInput ? debugInsert : null,
           onStatus(update, phase) {
             current.result.update = update;
             if (!frame.hidden && phase === 'waiting') frame.focus();
           },
         }).then(
           (raw) => { current.result = { status: 'done', raw }; },
-          (error) => { current.result = { status: 'error', error: error.message || 'The model could not create a lesson.' }; },
+          (error) => {
+            current.result = { status: 'error', error: error.message || 'The model could not create a lesson.' };
+            if (!frame.hidden) frame.focus();
+          },
         );
         respond(current.result);
       }
     } else if (job && job.requestId === requestId) {
-      if (action === 'cancel') job.controller.abort();
+      if (action === 'cancel') {
+        job.controller.abort();
+        job = undefined;
+        respond({ status: 'cancelled' });
+        return false;
+      }
       respond(job.result);
       if (job.result.status !== 'waiting') job = undefined;
     } else {

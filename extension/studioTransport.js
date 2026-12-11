@@ -30,12 +30,12 @@ function nextPoll(signal) {
   });
 }
 
-export async function generateChatReply(prompt, requestId, { signal, onStatus } = {}) {
+export async function generateChatReply(prompt, requestId, { signal, onStatus, debuggerInput = false, readOnly = false } = {}) {
   signal?.throwIfAborted();
   const cancel = () => { void send('cancel', { requestId }); };
   signal?.addEventListener('abort', cancel, { once: true });
   try {
-    let result = await send('start', { prompt, requestId });
+    let result = await send('start', { prompt, requestId, debuggerInput, readOnly });
     while (result.status === 'waiting') {
       signal?.throwIfAborted();
       if (result.update) onStatus?.(result.update);

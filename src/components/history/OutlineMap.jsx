@@ -7,7 +7,7 @@ const PATH_CLASSES = ['hist-grid', 'hist-land', 'hist-water'];
 const SAFE_D = /^[MLHVZmlhvz0-9.,\s-]+$/;
 const cache = new Map();
 
-function parseMap(text) {
+export function parseMap(text) {
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
   const root = doc.documentElement;
   const vb = (root?.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);

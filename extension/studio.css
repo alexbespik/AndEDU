@@ -18,6 +18,10 @@
 body { overflow: hidden; }
 
 .studio-via { margin-right: auto; color: var(--brand-ink-soft); font: 500 0.85rem/1.2 var(--font-ui); }
+.studio-permission { width: min(94vw, 680px); max-height: 92vh; margin: auto; padding: var(--space-4); background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--radius-sm); }
+.studio-permission::backdrop { background: rgb(0 0 0 / 55%); }
+.studio-permission .page-head { margin-bottom: var(--space-3); }
+.masthead .studio-transport[data-auto="true"] { color: #ffb9ae; border-color: currentColor; }
 .studio-new { width: 100%; justify-content: flex-start; }
 .sidebar .studio-new[aria-current='page'] { background: var(--side-active); box-shadow: inset 3px 0 0 var(--gold); }
 .studio-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }

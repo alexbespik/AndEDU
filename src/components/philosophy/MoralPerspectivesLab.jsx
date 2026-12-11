@@ -24,7 +24,7 @@ export function MoralAxis({ axis, value, bands, frameworks }) {
   );
 }
 
-function Dilemma({ d, axis, frameworks }) {
+export function Dilemma({ d, axis, frameworks }) {
   const [value, setValue] = useState(50);
   const [revealed, setRevealed] = useState(false);
   const lean = value < 40 ? axis.left : value > 60 ? axis.right : 'the middle';

@@ -118,7 +118,7 @@ function SyllogismRules() {
   );
 }
 
-function InformalCatalog() {
+export function InformalCatalog() {
   return (
     <section className="stack" aria-labelledby="phx-informal-h">
       <h2 id="phx-informal-h">Informal fallacies: a catalog to think with</h2>
