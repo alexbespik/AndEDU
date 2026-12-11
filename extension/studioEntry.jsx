@@ -4,6 +4,12 @@ import '../src/styles/lab.css';
 import Studio from './Studio';
 import './studio.css';
 import { getChatProvider, showChat } from './studioTransport.js';
+import { applySkin, setPackSource } from '../src/lib/commissar.js';
+import { extensionPackSource } from './voicePacks.js';
+
+// Commissar mode plays voice packs the student imported into this browser (never the &.edu server's).
+setPackSource(extensionPackSource);
+applySkin();
 
 const root = createRoot(document.getElementById('root'));
 const html = document.documentElement;

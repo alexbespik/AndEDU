@@ -10,7 +10,13 @@ export const KEYS = Object.freeze({
 
 export const PREFIX = Object.freeze({ lesson: 'andedu:lesson:', course: 'andedu:course:', review: 'andedu:review:' });
 
-export const getAll = () => chrome.storage.local.get(null);
+/** Every library entry (lessons, courses, reviews), without loading voice-pack audio when the browser can list keys. */
+export async function getLibrary() {
+  const local = chrome.storage.local;
+  if (typeof local.getKeys !== 'function') return local.get(null);
+  const keys = (await local.getKeys()).filter((k) => Object.values(PREFIX).some((prefix) => k.startsWith(prefix)));
+  return keys.length ? local.get(keys) : {};
+}
 export const get = (keys) => chrome.storage.local.get(keys);
 export const set = (values) => chrome.storage.local.set(values);
 export const remove = (keys) => chrome.storage.local.remove(keys);

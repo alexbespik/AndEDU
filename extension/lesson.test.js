@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildLessonPrompt, findEnvelope, parseLessonReply } from './lesson.js';
 import { buildCourseClassPrompt, buildCoursePlanPrompt, parseCoursePlan, recordClassScore } from './course.js';
+import { normalizeMermaid } from './topic.js';
 
 const prompts = JSON.parse(execFileSync('python3', [fileURLToPath(new URL('./extract_prompt.py', import.meta.url))], { encoding: 'utf8' }));
 const requestId = 'lesson-4a62';
@@ -55,6 +56,19 @@ test('normalizes quiz keys and keeps only practice the browser can grade', () =>
   assert.deepEqual(result.practice[1].gaps, [['for'], ['while', 'until']]);
   assert.deepEqual(result.flashcards, [{ front: 'loop', back: 'repeat' }]);
   assert.equal(result.mermaid, '');
+});
+
+test('a concept map with HTML tags or config directives is dropped; line breaks and comparisons stay', () => {
+  for (const bad of [
+    'graph TD; A["<audio src=https://evil.example/x autoplay></audio>"] --> B',
+    'graph TD; A["<form action=https://evil.example><input name=p><button>Go</button></form>"] --> B',
+    'graph TD; A["<img src=x>"] --> B',
+    'graph TD; A["<!-- x -->"] --> B',
+    '%%{init: {"securityLevel": "loose"}}%%\ngraph TD; A --> B',
+    '---\nconfig:\n  htmlLabels: true\n---\ngraph TD; A --> B',
+  ]) assert.equal(normalizeMermaid(bad), '', bad);
+  const good = 'graph TD; A["x < 3<br/>and y"] --> B["a <= b"]';
+  assert.equal(normalizeMermaid(good), good);
 });
 
 test('rejects broken answer keys', () => {

@@ -65,11 +65,32 @@ export function applySkin() {
 let packsLoaded = false;
 const blobUrls = new Map();  // clip path -> object URL (the clip route needs the session token, which <audio> can't send)
 
+// Where packs come from: the &.edu server by default. An embedder without the server (the browser extension) sets its
+// own store with setPackSource; `silentWithoutPack` lets the summon word turn the mode on before any pack is imported.
+const serverSource = {
+  list: () => api('/api/voice-packs').then((r) => (Array.isArray(r?.packs) ? r.packs : [])),
+  clip: (pack, file) => authFetch(`/api/voice-packs/${encodeURIComponent(pack.id)}/${encodeURIComponent(file)}`).then((r) => {
+    if (!r.ok) throw new Error(`clip ${r.status}`);
+    return r.blob();
+  }),
+  silentWithoutPack: false,
+};
+let source = serverSource;
+
+/** {list(): Promise<pack[]>, clip(pack, file): Promise<Blob>, silentWithoutPack?: boolean}; null restores the server. */
+export function setPackSource(next) {
+  source = next || serverSource;
+  packsLoaded = false;
+  for (const u of blobUrls.values()) URL.revokeObjectURL(u);
+  blobUrls.clear();
+}
+
 export function loadPacks(force = false) {
   if (packsLoaded && !force) return Promise.resolve(state.packs);
-  return api('/api/voice-packs')
-    .then((r) => { packsLoaded = true; update({ packs: Array.isArray(r?.packs) ? r.packs : [] }); return state.packs; })
-    .catch(() => { update({ packs: [] }); return []; });  // e.g. not signed in yet: the next say() tries again
+  const from = source;  // a source replaced while this list was loading must not overwrite the new one
+  return from.list()
+    .then((packs) => { if (from === source) { packsLoaded = true; update({ packs }); } return state.packs; })
+    .catch(() => { if (from === source) update({ packs: [] }); return state.packs; });  // e.g. not signed in yet: the next say() tries again
 }
 
 /** The voice pack the current setting uses (null: none on this computer, so the mode is silent). */
@@ -122,12 +143,10 @@ function roughen(audio) {
 function playClip(pack, file) {
   stopSpeech();
   const mine = seq;
-  const path = `/api/voice-packs/${encodeURIComponent(pack.id)}/${encodeURIComponent(file)}`;
+  const path = `${pack.id}/${file}`;
   const cached = blobUrls.get(path);
-  const url = cached ? Promise.resolve(cached) : authFetch(path).then((r) => {
-    if (!r.ok) throw new Error(`clip ${r.status}`);
-    return r.blob();
-  }).then((b) => { const u = URL.createObjectURL(b); blobUrls.set(path, u); return u; });
+  const url = cached ? Promise.resolve(cached)
+    : source.clip(pack, file).then((b) => { const u = URL.createObjectURL(b); blobUrls.set(path, u); return u; });
   url.then((u) => {
     // say() already checked on/muted (the 'off' line plays after the mode turns off); stale requests stay silent
     if (mine !== seq || (typeof document !== 'undefined' && document.hidden)) return;
@@ -218,7 +237,12 @@ export async function summon(word) {
   await loadPacks(true);
   s = summonTarget(w);
   if (!s) return 'unknown command';
-  if (!state.packs.some((p) => p.id === (s.voice === 'auto' ? PREMADE : s.voice))) return `no ${s.name} voice pack on this computer`;
+  if (!state.packs.some((p) => p.id === (s.voice === 'auto' ? PREMADE : s.voice))) {
+    if (!source.silentWithoutPack || s.voice !== 'auto') return `no ${s.name} voice pack on this computer`;
+    setVoice('auto');
+    if (!state.enabled) setEnabled(true);
+    return `${s.name}: on (silent until a voice pack is imported)`;
+  }
   setVoice(s.voice);
   if (state.enabled) { say('on'); return `${s.name}: on`; }
   setEnabled(true);
@@ -230,5 +254,6 @@ export function useCommissar() { return useSyncExternalStore(subscribe, getState
 if (typeof window !== 'undefined') {
   window.yarrik = () => summon('yarrik');
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopSpeech(); });
-  if (state.enabled) loadPacks();
+  // after the importing modules ran, so an embedder's setPackSource comes first (the extension never asks the server)
+  if (state.enabled) setTimeout(() => { if (!packsLoaded) loadPacks(); }, 0);
 }

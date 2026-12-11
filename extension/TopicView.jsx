@@ -5,6 +5,7 @@ import {
 import prompts from 'virtual:andedu-lesson-prompt';
 import Md, { MdInline, TextOnlyMarkdown } from '../src/components/Md.jsx';
 import QuizEngine from '../src/components/QuizEngine.jsx';
+import { useCommissar } from '../src/lib/commissar.js';
 import PracticeDeck from '../src/components/PracticeDeck.jsx';
 import { FlashcardDeck, SpeedRound, TimelineView } from '../src/components/Activities.jsx';
 import MermaidViewer from '../src/components/MermaidViewer.jsx';
@@ -95,7 +96,7 @@ function LessonQuiz({ topic, onScore, onAskTutor }) {
         <p className="hint num">{results.length} of {quiz.length} answered · {results.filter((a) => a.isCorrect).length} correct</p>
       )}
       {storageError && <p className="notice notice-bad" role="status">{storageError}</p>}
-      <QuizEngine quiz={quiz} topicId={id} onAnswer={recordAnswer} onAskTutor={onAskTutor} localOnly />
+      <QuizEngine quiz={quiz} topicId={id} onAnswer={recordAnswer} onAskTutor={onAskTutor} localOnly sessionEvents />
     </div>
   );
 }
@@ -134,6 +135,7 @@ function SimulationTab({ topic, provider, ask, onSaveTopic }) {
 
 function TutorTab({ topic, provider, ask, focus, onFocusUsed }) {
   const [history, setHistory] = useState([]);
+  const commissarOn = useCommissar().enabled;  // the Commissar's tone (style only) while the mode is on
   const [message, setMessage] = useState('');
 
   const send = useCallback(async (text, quizFocus) => {
@@ -141,13 +143,13 @@ function TutorTab({ topic, provider, ask, focus, onFocusUsed }) {
     try {
       const reply = await ask({
         crumb: 'tutor', title: 'Ask the tutor', submitLabel: 'Show the answer',
-        prompt: (requestId) => buildTutorPrompt(prompts, { topic, history, message: said, focus: quizFocus }, requestId),
+        prompt: (requestId) => buildTutorPrompt(prompts, { topic, history, message: said, focus: quizFocus, style: commissarOn ? 'commissar' : undefined }, requestId),
         parse: parseTutorReply,
       });
       setHistory((current) => [...current, { role: 'student', content: said }, { role: 'tutor', content: reply }]);
       setMessage('');
     } catch { /* cancelled */ }
-  }, [ask, topic, history]);
+  }, [ask, topic, history, commissarOn]);
 
   useEffect(() => {
     if (!focus) return;

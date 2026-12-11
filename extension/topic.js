@@ -293,9 +293,12 @@ export function normalizeCheatSheet(items) {
     .map((c) => ({ label: text(c.label || c.name, 120), formula: text(c.formula, 400) })).slice(0, 16);
 }
 
-/** A concept-map source for MermaidViewer (securityLevel strict); interaction and links are refused outright. */
+/** A concept-map source for MermaidViewer (securityLevel strict). Interaction, links, config directives and every
+ * HTML tag but a line break are refused outright: mermaid's label sanitizer keeps media and form tags, which could
+ * load or post to another site from the studio. */
 export function normalizeMermaid(value) {
   const src = typeof value === 'string' ? value.trim() : '';
-  if (!src || src.length > 4000 || /<\s*script|\bon\w*\s*=|href|\bclick\b|javascript:/i.test(src)) return '';
+  if (!src || src.length > 4000 || /\bon\w*\s*=|href|\bclick\b|javascript:|%%\s*\{|^---/im.test(src)) return '';
+  if (/<\/?[a-z!?]/i.test(src.replace(/<br\s*\/?>/gi, ''))) return '';
   return src;
 }

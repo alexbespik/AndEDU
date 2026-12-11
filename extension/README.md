@@ -27,7 +27,8 @@ npm run extension:build
 1. Open `chrome://extensions` (Brave: `brave://extensions`).
 2. Turn on **Developer mode**.
 3. Click **Load unpacked** and choose the `extension/dist` folder.
-4. The extension's details list permission to read clipboard data. **Paste reply** uses it, and only inside the studio.
+4. The extension's details list permission to read clipboard data (**Paste reply** uses it, only inside the studio)
+   and unlimited storage (for imported voice packs).
 5. Open [ChatGPT](https://chatgpt.com/), [Gemini](https://gemini.google.com/app) or [Claude](https://claude.ai/new),
    sign in and reload the tab. The **&.edu** button appears at the bottom right.
 
@@ -65,17 +66,31 @@ shows a dialog, an error, a usage limit or a sign-in page, or does not answer in
 
 These also go through the chat, one request each, in whichever mode you use.
 
+### Commissar mode
+
+Press the backtick key (`` ` ``) in the studio to open the console and type `yarrik`. The studio turns to the
+Commissar's colours, a chip in the header names the voice (mute and off buttons), and the tutor answers in a stern
+coach's tone (tone only; facts and answer keys don't change). Type `yarrik` again, or use the chip, to turn it off.
+Console commands: `help`, `voices`, `voice <id|auto>`, `rough 0-3`, `mute`, `unmute`, `clear`, `exit`.
+
+The mode is silent until you import a voice pack: **Voice packs** in the sidebar (shown while the mode is on) takes a
+folder in the format of &.edu's `content/voice_packs/<pack>/` (audio clips plus `manifest.json`). A folder named
+`commissar` is the Commissar's own voice and plays through the rough filter; another pack can name its own console
+word with `summon`. Clips play on quiz starts and results, each graded answer, walking out of a quiz, switching views
+and review being due. No pack ships with the extension, and there is no browser text-to-speech fallback.
+
 ## What needs the full &.edu app
 
-Running Python, checking drawings, recorded voices (the browser voice reads instead), roleplay chats, labelled
-diagrams, map pins, XP, streaks and badges, and the second model that re-checks every answer key. If you have an API
-key, the [&.edu app](../README.md) does all of this.
+Running Python, checking drawings, ElevenLabs narration (the browser voice reads lessons instead), roleplay chats,
+labelled diagrams, map pins, XP, streaks and badges, and the second model that re-checks every answer key. If you have
+an API key, the [&.edu app](../README.md) does all of this.
 
 ## Privacy
 
 - Your goal and notes go to the chat provider as chat text, like anything you type there. Don't include confidential
   material.
-- Lessons, courses, quiz answers and review dates are stored with `chrome.storage.local` in this browser profile.
+- Lessons, courses, quiz answers, review dates and imported voice packs are stored with `chrome.storage.local` in this
+  browser profile. The Commissar switch, voice and mute setting are in the studio's `localStorage`.
 - The extension makes no network requests of its own (`connect-src 'none'`), never reads sign-in data, and never runs
   code the model writes.
 
@@ -100,6 +115,7 @@ Files:
 | `lesson.js`, `course.js`, `asks.js` | prompts and reply parsing for lessons, courses, tutor, explanations, simulations |
 | `topic.js` | the server's practice, flashcard and timeline checks, ported to JavaScript |
 | `store.js` | storage keys and the review schedule |
+| `voicePacks.js`, `VoicePacks.jsx` | Commissar voice packs: folder checks (as `voice_packs.py`), storage, the import page |
 | `extract_prompt.py` | copies the app's prompts from `server.py` and `simspec.py` at build time |
 
 The studio imports the app's components from `../src` (quiz, practice, activities, Markdown, simulations, styles).

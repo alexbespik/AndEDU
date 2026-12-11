@@ -32,7 +32,7 @@ export default function CourseView({ course, lessons, onPlan, onStart, onWriteCl
         <section className="stack">
           {head}
           <p className="hint">Diagnostic · {course.concepts.map((c) => c.name).join(', ')}</p>
-          {!skipped && <QuizEngine quiz={course.diagnostic} topicId={`diagnostic-${course.id}`} onAnswer={record} title="Diagnostic" localOnly />}
+          {!skipped && <QuizEngine quiz={course.diagnostic} topicId={`diagnostic-${course.id}`} onAnswer={record} title="Diagnostic" localOnly sessionEvents />}
           <div className="panel stack-sm">
             <p>{answered === course.diagnostic.length
               ? `Diagnostic done. ${course.classes.length} classes are planned, each building on the last; they are written from your answers.`

@@ -1,14 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, BookOpen, GraduationCap, MessageSquare, Plus, RotateCcw } from 'lucide-react';
+import { ArrowUp, BookOpen, GraduationCap, MessageSquare, Plus, RotateCcw, Volume2 } from 'lucide-react';
 import prompts from 'virtual:andedu-lesson-prompt';
 import QuizEngine from '../src/components/QuizEngine.jsx';
 import { TextOnlyMarkdown } from '../src/components/Md.jsx';
+import CommissarConsole from '../src/components/CommissarConsole.jsx';
+import CommissarChip from '../src/components/CommissarChip.jsx';
+import { useCommissar } from '../src/lib/commissar.js';
+import { useCommissarEvents } from '../src/lib/useCommissarEvents.js';
+import VoicePacks from './VoicePacks.jsx';
 import ChatRequest, { PageHead } from './ChatRequest.jsx';
 import TopicView from './TopicView.jsx';
 import CourseView from './CourseView.jsx';
 import { LIMITS, SUBJECTS, buildLessonPrompt, parseLessonReply } from './lesson.js';
 import { CLASS_COUNTS, buildCourseClassPrompt, buildCoursePlanPrompt, parseCoursePlan, recordClassScore } from './course.js';
-import { KEYS, PREFIX, get, getAll, remove, scheduleReview, set } from './store.js';
+import { KEYS, PREFIX, get, getLibrary, remove, scheduleReview, set } from './store.js';
 
 const COMPANY = { ChatGPT: 'OpenAI', Gemini: 'Google', Claude: 'Anthropic' };
 const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -23,7 +28,7 @@ function useLibrary() {
 
   useEffect(() => {
     let open = true;
-    getAll().then((values) => {
+    getLibrary().then((values) => {
       if (!open) return;
       const found = { lesson: new Map(), course: new Map(), review: new Map() };
       for (const [key, value] of Object.entries(values)) {
@@ -117,7 +122,7 @@ function ReviewView({ lessons, reviews, onSaveReview }) {
       <PageHead crumb="review" title="Review" />
       {session.length ? (
         <TextOnlyMarkdown>
-          <QuizEngine quiz={session} topicId="review" title="Review" localOnly onAnswer={({ questionId, isCorrect }) => {
+          <QuizEngine quiz={session} topicId="review" title="Review" localOnly sessionEvents onAnswer={({ questionId, isCorrect }) => {
             const item = session.find((q) => q.id === questionId);
             void onSaveReview(questionId, scheduleReview(item.entry, isCorrect));
           }} />
@@ -383,6 +388,10 @@ export default function Studio({ provider, onShowChat }) {
   const standalone = useMemo(() => [...lessons.values()].filter((r) => !r.courseId).sort((a, b) => b.savedAt - a.savedAt), [lessons]);
   const courseList = useMemo(() => [...courses.values()].sort((a, b) => b.createdAt - a.createdAt), [courses]);
   const due = useMemo(() => [...reviews.values()].filter((e) => e.due <= Date.now() && lessons.has(e.lessonId)).length, [reviews, lessons]);
+  const commissar = useCommissar();
+  // Commissar lines: a view change is a 'tab', review waiting on the start page is 'reviewDue' (once a day); quiz and
+  // practice answers arrive as window events. There is no XP here, so no reward or streak lines.
+  useCommissarEvents({ mode: view.kind === 'new' ? 'home' : view.kind, progress: { reviewDue: due } });
 
   let page;
   const record = view.kind === 'lesson' ? lessons.get(view.id) : undefined;
@@ -391,6 +400,8 @@ export default function Studio({ provider, onShowChat }) {
     page = <AutoWarning provider={provider} onConfirm={confirmAuto} onCancel={() => go({ kind: 'new' })} />;
   } else if (view.kind === 'review') {
     page = <ReviewView lessons={lessons} reviews={reviews} onSaveReview={library.saveReview} />;
+  } else if (view.kind === 'voices') {
+    page = <VoicePacks />;
   } else if (record) {
     const parent = record.courseId && courses.get(record.courseId);
     const klass = parent?.classes.find((k) => k.seq === record.seq);
@@ -429,6 +440,7 @@ export default function Studio({ provider, onShowChat }) {
         <span className="studio-via">Lesson Studio · {provider}{mode === 'auto' ? ' · auto' : ''}</span>
         <div className="masthead-right">
           {task && <span className="status status-working">Waiting for {provider}</span>}
+          <CommissarChip />
           <button type="button" className="btn btn-quiet btn-sm" onClick={onShowChat}>
             <MessageSquare size={15} aria-hidden="true" />Show {provider}
           </button>
@@ -446,6 +458,12 @@ export default function Studio({ provider, onShowChat }) {
                 aria-current={view.kind === 'review' ? 'page' : undefined}>
                 <RotateCcw size={16} aria-hidden="true" />Review{due > 0 && <span className="mode-count">{due}</span>}
               </button>
+              {(commissar.enabled || view.kind === 'voices') && (
+                <button type="button" className="btn btn-quiet studio-new" onClick={() => go({ kind: 'voices' })}
+                  aria-current={view.kind === 'voices' ? 'page' : undefined}>
+                  <Volume2 size={16} aria-hidden="true" />Voice packs
+                </button>
+              )}
             </div>
             {library.loading === 'loading' && <p className="sidebar-empty" role="status">Loading…</p>}
             {library.loading === 'error' && (
@@ -505,6 +523,7 @@ export default function Studio({ provider, onShowChat }) {
           </div>
         </main>
       </div>
+      <CommissarConsole />
     </div>
   );
 }

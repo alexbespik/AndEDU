@@ -49,9 +49,10 @@ export function CheckBadge({ check }) {
 /**
  * Graded multiple-choice quiz. Parent passes key={topic.id} so state resets per topic.
  * `onAnswer` is optional; by default answers are recorded through /api/quiz/submit.
- * `localOnly` disables the API fallback and global quiz events when embedded on another site.
+ * `localOnly` disables the API fallback and, unless `sessionEvents` is set, the global quiz events (Commissar mode)
+ * when embedded on another site.
  */
-export default function QuizEngine({ quiz = [], topicId, userId, onAnswer, onAskTutor, title = 'Quiz', localOnly = false }) {
+export default function QuizEngine({ quiz = [], topicId, userId, onAnswer, onAskTutor, title = 'Quiz', localOnly = false, sessionEvents = !localOnly }) {
   const questions = quiz.filter((q) => q && q.question && answerIndex(q) !== null);
   const [idx, setIdx] = useState(0);
   const [selected, setSelected] = useState(null);
@@ -65,12 +66,12 @@ export default function QuizEngine({ quiz = [], topicId, userId, onAnswer, onAsk
   // of React StrictMode (unmounted at once) is not a walk-out
   const unfinished = useRef(false);
   useEffect(() => {
-    if (!hasQuestions || localOnly) return undefined;
+    if (!hasQuestions || !sessionEvents) return undefined;
     quizSession('start');
     const opened = Date.now();
     unfinished.current = true;
     return () => { if (unfinished.current && Date.now() - opened > 1500) quizSession('leave'); unfinished.current = false; };
-  }, [hasQuestions, localOnly]);
+  }, [hasQuestions, sessionEvents]);
 
   if (!hasQuestions) {
     return (
@@ -92,7 +93,7 @@ export default function QuizEngine({ quiz = [], topicId, userId, onAnswer, onAsk
     unfinished.current = true;
     setCombo((c) => (isCorrect ? c + 1 : 0));
     const record = { userId, topicId, questionId: q.id ?? idx, selected, isCorrect };
-    if (!localOnly) reportAnswer(isCorrect);
+    if (sessionEvents) reportAnswer(isCorrect);
     if (onAnswer) onAnswer(record);
     else if (!localOnly) api('/api/quiz/submit', { method: 'POST', body: record }).then((r) => emitRewards(r?.rewards)).catch(() => {});
   };
@@ -106,7 +107,7 @@ export default function QuizEngine({ quiz = [], topicId, userId, onAnswer, onAsk
     } else {
       setDone(true);
       unfinished.current = false;
-      if (!localOnly) {
+      if (sessionEvents) {
         const right = Object.values(results).filter(Boolean).length;
         quizSession('finish', Math.round((right / questions.length) * 100));
       }
@@ -116,7 +117,7 @@ export default function QuizEngine({ quiz = [], topicId, userId, onAnswer, onAsk
   const restart = () => {
     setIdx(0); setSelected(null); setAnswered(false); setShowHint(false); setResults({}); setDone(false);
     unfinished.current = true;
-    if (!localOnly) quizSession('start');
+    if (sessionEvents) quizSession('start');
   };
 
   if (done) {

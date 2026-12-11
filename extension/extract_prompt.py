@@ -24,7 +24,7 @@ def parts(template: str) -> list[tuple[str, str | None]]:
 
 def export_prompt() -> dict[str, object]:
     source = ROOT / "server.py"
-    wanted = {*TEMPLATES.values(), "DATA_NOTICE", "WORKSPACE_EXTRAS", "TUTOR_RULES"}
+    wanted = {*TEMPLATES.values(), "DATA_NOTICE", "WORKSPACE_EXTRAS", "TUTOR_RULES", "ASSISTANT_STYLES"}
     nodes = {
         node.targets[0].id: node.value
         for node in ast.parse(source.read_text(encoding="utf-8")).body
@@ -40,6 +40,7 @@ def export_prompt() -> dict[str, object]:
         "templates": {name: parts(cast(str, ast.literal_eval(nodes[const]))) for name, const in TEMPLATES.items()},
         "notice": cast(str, ast.literal_eval(nodes["DATA_NOTICE"])),
         "tutorRules": cast(str, ast.literal_eval(nodes["TUTOR_RULES"])),
+        "styles": cast(dict[str, str], ast.literal_eval(nodes["ASSISTANT_STYLES"])),
         "extras": {name: extras[name] for name in EXTRAS},
         "simGuide": cast(str, simspec.SPEC_GUIDE),
         "mathGuide": cast(str, simspec.MATH_GUIDE),

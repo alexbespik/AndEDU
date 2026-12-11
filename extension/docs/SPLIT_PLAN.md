@@ -87,6 +87,11 @@ needed by the extension go upstream to &.edu first, then sync back; vendored fil
 
 ## Commissar mode in the extension
 
+**Status:** steps 1-6 below are done in `extension/` already (console, chip, skin, tutor tone, quiz and view events,
+voice-pack import in `voicePacks.js`). `commissar.js` takes a pack source (`setPackSource`), so the split vendors it
+unchanged instead of keeping an adapted copy; the only extension-side code is `voicePacks.js` and `VoicePacks.jsx`.
+State stays in the studio's `localStorage`; moving it to `chrome.storage.local` is still open.
+
 What &.edu has today, and what can move:
 
 | Part | &.edu file | Bring over? | Change needed |

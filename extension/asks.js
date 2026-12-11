@@ -14,7 +14,8 @@ function replyText(raw, requestId, key) {
 }
 
 /** server.LESSON_TUTOR_PROMPT with the conversation so far; the answer comes back as Markdown. */
-export function buildTutorPrompt(prompts, { topic, history, message, focus }, requestId) {
+/** `style` names a fixed tone from server.ASSISTANT_STYLES (Commissar mode); it never changes facts or rules. */
+export function buildTutorPrompt(prompts, { topic, history, message, focus, style }, requestId) {
   let focusText = '';
   if (focus?.question) {
     const pick = focus.options?.[focus.selected] ?? 'nothing';
@@ -26,6 +27,7 @@ export function buildTutorPrompt(prompts, { topic, history, message, focus }, re
   const turns = history.slice(-12).map((turn) => `${turn.role === 'tutor' ? 'Tutor' : 'Student'}: ${turn.content.slice(0, 2000)}`).join('\n\n');
   return 'You are a Socratic tutor sitting next to one student who is working through the lesson below.\n\n'
     + `${prompts.tutorRules}\n${prompts.notice}\n\nThe lesson:\n${fence('LESSON', lessonText(topic), 12_000)}\n${focusText}`
+    + (Object.hasOwn(prompts.styles, style ?? '') ? prompts.styles[style] : '')
     + `\n\nThe conversation so far:\n${fence('CONVERSATION', turns || '(none yet)', 20_000)}`
     + `\n\nThe student now says:\n${fence('MESSAGE', message || "I'm ready. Where should I start?", 2000)}`
     + envelope(requestId, '{"reply": "your next tutor message in Markdown"}');
