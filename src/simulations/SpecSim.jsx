@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import MathSim from './MathSim';
 import ChemSim from './ChemSim';
 import GeometrySim from './GeometrySim';
+import FlowSim from './FlowSim';
 import { Play, Pause, RotateCcw, AlertTriangle, Activity, Sliders, Info } from 'lucide-react';
 import { theme, canvasPalette } from '../theme';
 import { tryCompile } from '../lib/expr';
@@ -34,6 +35,7 @@ export default function SpecSim({ spec }) {
   if (spec.kind === 'math') return <MathSim spec={spec} />;
   if (spec.kind === 'chem') return <ChemSim spec={spec} />;
   if (spec.kind === 'geometry' || spec.kind === 'fbd') return <GeometrySim spec={spec} />;
+  if (spec.kind === 'flow') return <FlowSim spec={spec} />;
   return <SpecSimPlayer spec={spec} />;
 }
 

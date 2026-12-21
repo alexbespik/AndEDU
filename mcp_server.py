@@ -5,11 +5,13 @@ with real tools instead of editing files: author simulations (physics, math kit,
 questions and practice, adjust course classes, and put things on the student's screen.
 
 It talks to the running backend over HTTP, so everything goes through the same validation and shows up live
-in the UI. Standard library only; MCP over stdio (newline-delimited JSON-RPC 2.0).
+in the UI. Standard library only; MCP over stdio (newline-delimited JSON-RPC 2.0). mcp_http.py serves the same tools
+over Streamable HTTP with OAuth sign-in, for clients that take a URL (Gemini Spark).
 
     python3 mcp_server.py            # the client starts it; see AGENTS.md for client config
 Environment: ANDEDU_API (default http://127.0.0.1:8090), ANDEDU_TOKEN (bearer token when SCIEDU_AUTH=1).
 """
+import contextvars
 import json
 import os
 import sys
@@ -19,20 +21,24 @@ import urllib.request
 
 API = os.environ.get("ANDEDU_API", "http://127.0.0.1:8090").rstrip("/")
 TOKEN = os.environ.get("ANDEDU_TOKEN", "")
+# mcp_http.py: the signed-in account's short-lived session for this request (takes the place of ANDEDU_TOKEN)
+REQUEST_TOKEN: "contextvars.ContextVar[str]" = contextvars.ContextVar("andedu_request_token", default="")
 PROTOCOL = "2025-06-18"
 
 
 def call(method, path, body=None):
+    token = REQUEST_TOKEN.get() or TOKEN
     req = urllib.request.Request(API + path, method=method, data=None if body is None else json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {TOKEN}"} if TOKEN else {})})
+                                 headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
-        try:
-            detail = json.loads(e.read()).get("detail")
-        except Exception:
-            detail = e.reason
+        with e:  # the server process (mcp_http.py) makes many calls: close each error body
+            try:
+                detail = json.loads(e.read()).get("detail")
+            except Exception:
+                detail = e.reason
         raise RuntimeError(f"HTTP {e.code}: {json.dumps(detail) if not isinstance(detail, str) else detail}")
     except urllib.error.URLError as e:
         raise RuntimeError(f"The &.edu backend is not reachable at {API} ({e.reason}). Start it with: python3 server.py")
@@ -73,7 +79,10 @@ READINESS_STATUS = ("status is met | missing | check | none | unknown; check = o
 
 
 TOOLS = [
-    ("simulation_guide", "The full SimSpec format: kinds particles (physics), graph, math (9 widgets), "
+    ("whoami", "The signed-in &.edu account ({id, name}) whose data these tools act on. Call it first when another tool "
+     "needs a user_id. null user: no accounts on this machine (list_profiles names the local profiles).",
+     S(), lambda a: {"user": call("GET", "/api/auth/me").get("user")}),
+    ("simulation_guide", "The full SimSpec format: kinds particles (physics), flow (pipes, hoses, tanks: Bernoulli), graph, math (9 widgets), "
      "geometry / fbd (interactive apparatus, statics, vectors, free-body diagrams), and chem when installed. Read this before writing a spec.",
      S(), lambda a: call("GET", "/api/simulations/guide")["guide"]),
     ("list_topics", "Every lesson with its workspace (math | code | lab), course, simulation kind and quiz/practice counts.",
@@ -243,9 +252,10 @@ import mcp_tools_studio  # noqa: E402
 import mcp_tools_philosophy  # noqa: E402
 import mcp_tools_campus  # noqa: E402
 import mcp_tools_kits  # noqa: E402
+import mcp_tools_teacher  # noqa: E402
 
 for _mod in (mcp_tools_language, mcp_tools_history, mcp_tools_language_extra, mcp_tools_general, mcp_tools_studio, mcp_tools_philosophy,
-             mcp_tools_campus, mcp_tools_kits):
+             mcp_tools_campus, mcp_tools_kits, mcp_tools_teacher):
     TOOLS += _mod.tools(call, q, S, STR, OBJ, ARR)
 BY_NAME = {name: (desc, schema, fn) for name, desc, schema, fn in TOOLS}
 
@@ -256,7 +266,8 @@ def handle(msg):
         return {"protocolVersion": msg.get("params", {}).get("protocolVersion", PROTOCOL),
                 "capabilities": {"tools": {}}, "serverInfo": {"name": "andedu", "version": "1.0"},
                 "instructions": "Tools for &.edu: author simulations (call simulation_guide first), extend lessons, "
-                                "build gamified language units and exercises, adjust course classes and show results on the student's screen."}
+                                "build gamified language units and exercises, adjust course classes and show results on the student's screen. "
+                                "Tools that take a user_id want the id from whoami."}
     if method == "tools/list":
         return {"tools": [{"name": n, "description": d, "inputSchema": s} for n, d, s, _ in TOOLS]}
     if method == "tools/call":

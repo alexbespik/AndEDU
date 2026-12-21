@@ -119,6 +119,32 @@ CREATE TABLE IF NOT EXISTS user_secrets (
     updated_at  REAL NOT NULL,
     PRIMARY KEY (user_id, kind)
 );
+-- teacher mode: a classroom (owner = the teacher), its students and the authored courses published to it
+CREATE TABLE IF NOT EXISTS classrooms (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    join_code   TEXT NOT NULL UNIQUE,
+    created_at  REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS classrooms_by_user ON classrooms(user_id);
+
+-- no foreign key on classroom_id: rows are removed explicitly (delete_classroom, delete_user)
+CREATE TABLE IF NOT EXISTS classroom_members (
+    classroom_id TEXT NOT NULL,
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    joined_at    REAL NOT NULL,
+    PRIMARY KEY (classroom_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS members_by_user ON classroom_members(user_id);
+
+CREATE TABLE IF NOT EXISTS classroom_courses (
+    classroom_id TEXT NOT NULL,
+    course_id    TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    published_at REAL NOT NULL,
+    PRIMARY KEY (classroom_id, course_id)
+);
+CREATE INDEX IF NOT EXISTS classroom_courses_by_course ON classroom_courses(course_id);
 
 """
 
@@ -241,7 +267,7 @@ def _backup_before_accounts(c: sqlite3.Connection):
 def init_db():
     c = conn()
     _backup_before_accounts(c)  # before any CREATE or ALTER
-    c.executescript(SCHEMA)
+    c.executescript(SCHEMA + OAUTH_SCHEMA)
     for table, column, definition in MIGRATIONS:
         cols = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
         if column not in cols:
@@ -355,8 +381,10 @@ def list_courses(user_id: str) -> List[Dict[str, Any]]:
 
 
 def delete_course(course_id: str):
-    conn().execute("DELETE FROM courses WHERE id = ?", (course_id,))
-    conn().commit()
+    c = conn()
+    with c:
+        c.execute("DELETE FROM classroom_courses WHERE course_id = ?", (course_id,))
+        c.execute("DELETE FROM courses WHERE id = ?", (course_id,))
     _forget_cleared()
 
 
@@ -579,13 +607,16 @@ def reset_class_progress(class_id: str, topic_id: Optional[str]):
     c.commit()
 
 
-def record_attempt(user_id: Optional[str], topic_id: str, question_id: str, selected: int, is_correct: bool):
+def record_attempt(user_id: Optional[str], topic_id: str, question_id: str, selected: int, is_correct: bool,
+                   update_class: bool = True):
+    """Stores one answer. The class row's score follows it unless update_class is False (a classroom student answering
+    a teacher's authored lesson: their answers count for them, never on the teacher's class row)."""
     c = conn()
     c.execute("INSERT INTO quiz_attempts (user_id, topic_id, question_id, selected, is_correct, created_at) "
               "VALUES (?, ?, ?, ?, ?, ?)", (user_id, topic_id, str(question_id), selected, int(is_correct), time.time()))
     c.commit()
     # A class's score is the share of its quiz questions whose LATEST attempt is correct.
-    klass = class_for_topic(topic_id)
+    klass = class_for_topic(topic_id) if update_class else None
     if not klass:
         return None
     rows = c.execute("""
@@ -600,6 +631,159 @@ def record_attempt(user_id: Optional[str], topic_id: str, question_id: str, sele
     update_class(klass["id"], score=score, attempts=klass["attempts"] + 1, completed=completed)
     return {"classId": klass["id"], "courseId": klass["course_id"], "seq": klass["seq"],
             "score": score, "completed": bool(completed), "justCompleted": bool(completed and not klass["completed"])}
+
+
+# ---- classrooms (teacher mode, teacher.py) ----
+JOIN_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no I, L, O, 0, 1: codes are read aloud and copied by hand
+JOIN_CODE_LEN = 6
+
+
+def create_classroom(user_id: str, name: str) -> Dict[str, Any]:
+    c = conn()
+    for _ in range(20):
+        code = "".join(secrets.choice(JOIN_ALPHABET) for _ in range(JOIN_CODE_LEN))
+        cid = _new_id("room")
+        try:
+            with c:
+                c.execute("INSERT INTO classrooms (id, user_id, name, join_code, created_at) VALUES (?, ?, ?, ?, ?)",
+                          (cid, user_id, name, code, time.time()))
+            return get_classroom(cid)
+        except sqlite3.IntegrityError:  # the code is taken: draw another
+            continue
+    raise RuntimeError("could not draw a free join code")
+
+
+def get_classroom(classroom_id: str) -> Optional[Dict[str, Any]]:
+    return _row(conn().execute("SELECT * FROM classrooms WHERE id = ?", (classroom_id,)).fetchone())
+
+
+def classroom_by_code(code: str) -> Optional[Dict[str, Any]]:
+    return _row(conn().execute("SELECT * FROM classrooms WHERE join_code = ?", (code,)).fetchone())
+
+
+def delete_classroom(classroom_id: str):
+    c = conn()
+    with c:
+        c.execute("DELETE FROM classroom_members WHERE classroom_id = ?", (classroom_id,))
+        c.execute("DELETE FROM classroom_courses WHERE classroom_id = ?", (classroom_id,))
+        c.execute("DELETE FROM classrooms WHERE id = ?", (classroom_id,))
+
+
+def classrooms_taught(user_id: str) -> List[Dict[str, Any]]:
+    rows = conn().execute("""
+        SELECT r.*, (SELECT COUNT(*) FROM classroom_members m WHERE m.classroom_id = r.id) AS member_count
+        FROM classrooms r WHERE r.user_id = ? ORDER BY r.created_at
+    """, (user_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def classrooms_joined(user_id: str) -> List[Dict[str, Any]]:
+    rows = conn().execute("""
+        SELECT r.id, r.name, r.user_id, u.name AS teacher_name FROM classroom_members m
+        JOIN classrooms r ON r.id = m.classroom_id JOIN users u ON u.id = r.user_id
+        WHERE m.user_id = ? ORDER BY m.joined_at
+    """, (user_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def add_member(classroom_id: str, user_id: str):
+    c = conn()
+    with c:
+        c.execute("INSERT OR IGNORE INTO classroom_members (classroom_id, user_id, joined_at) VALUES (?, ?, ?)",
+                  (classroom_id, user_id, time.time()))
+
+
+def remove_member(classroom_id: str, user_id: str) -> bool:
+    c = conn()
+    with c:
+        return bool(c.execute("DELETE FROM classroom_members WHERE classroom_id = ? AND user_id = ?",
+                              (classroom_id, user_id)).rowcount)
+
+
+def classroom_students(classroom_id: str) -> List[Dict[str, Any]]:
+    rows = conn().execute("""
+        SELECT u.id, u.name FROM classroom_members m JOIN users u ON u.id = m.user_id
+        WHERE m.classroom_id = ? ORDER BY u.name COLLATE NOCASE
+    """, (classroom_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def publish_course(classroom_id: str, course_id: str):
+    c = conn()
+    with c:
+        c.execute("INSERT OR IGNORE INTO classroom_courses (classroom_id, course_id, published_at) VALUES (?, ?, ?)",
+                  (classroom_id, course_id, time.time()))
+
+
+def unpublish_course(classroom_id: str, course_id: str) -> bool:
+    c = conn()
+    with c:
+        return bool(c.execute("DELETE FROM classroom_courses WHERE classroom_id = ? AND course_id = ?",
+                              (classroom_id, course_id)).rowcount)
+
+
+def classroom_course_rows(classroom_id: str) -> List[Dict[str, Any]]:
+    """The courses published to a classroom, oldest publication first."""
+    rows = conn().execute("""
+        SELECT c.* FROM classroom_courses p JOIN courses c ON c.id = p.course_id
+        WHERE p.classroom_id = ? ORDER BY p.published_at
+    """, (classroom_id,)).fetchall()
+    return [_row(r) for r in rows]
+
+
+def course_classrooms(course_id: str) -> List[Dict[str, Any]]:
+    rows = conn().execute("""
+        SELECT r.id, r.name FROM classroom_courses p JOIN classrooms r ON r.id = p.classroom_id
+        WHERE p.course_id = ? ORDER BY r.created_at
+    """, (course_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def course_viewable(course_id: str, user_id: str) -> bool:
+    """The course's owner, or a member of a classroom it is published to (authored courses only)."""
+    return conn().execute("""
+        SELECT 1 FROM courses c WHERE c.id = ? AND (c.user_id = ? OR (c.mode = 'authored' AND EXISTS (
+            SELECT 1 FROM classroom_courses p JOIN classroom_members m ON m.classroom_id = p.classroom_id
+            WHERE p.course_id = c.id AND m.user_id = ?)))
+    """, (course_id, user_id, user_id)).fetchone() is not None
+
+
+def latest_answers(topic_ids: List[str], user_ids: List[str]) -> List[Dict[str, Any]]:
+    """Per (user, topic, question): whether the latest answer was right, and how many answers were given."""
+    topic_ids, user_ids = list(topic_ids), list(user_ids)
+    if not topic_ids or not user_ids:
+        return []
+    rows = conn().execute(f"""
+        SELECT a.user_id, a.topic_id, a.question_id, a.is_correct, l.n FROM quiz_attempts a
+        JOIN (SELECT MAX(id) AS last_id, COUNT(*) AS n FROM quiz_attempts
+              WHERE topic_id IN ({_marks(topic_ids)}) AND user_id IN ({_marks(user_ids)})
+              GROUP BY user_id, topic_id, question_id) l ON a.id = l.last_id
+    """, (*topic_ids, *user_ids)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def delete_class_at(course_id: str, seq: int) -> Optional[Dict[str, Any]]:
+    """Removes one class and closes the gap (later classes move up one); returns the removed row."""
+    c = conn()
+    with c:
+        klass = _row(c.execute("SELECT * FROM classes WHERE course_id = ? AND seq = ?", (course_id, seq)).fetchone())
+        if not klass:
+            return None
+        c.execute("DELETE FROM classes WHERE id = ?", (klass["id"],))
+        # two steps: UNIQUE(course_id, seq) is checked row by row
+        c.execute("UPDATE classes SET seq = -seq WHERE course_id = ? AND seq > ?", (course_id, seq))
+        c.execute("UPDATE classes SET seq = -seq - 1 WHERE course_id = ? AND seq < 0", (course_id,))
+    return klass
+
+
+def set_class_order(course_id: str, class_ids: List[str]):
+    """Numbers these classes 1..n in the given order."""
+    c = conn()
+    now = time.time()
+    with c:
+        c.execute("UPDATE classes SET seq = -seq WHERE course_id = ?", (course_id,))
+        for seq, kid in enumerate(class_ids, start=1):
+            c.execute("UPDATE classes SET seq = ?, updated_at = ? WHERE id = ? AND course_id = ?", (seq, now, kid, course_id))
 
 
 # ---- accounts & sessions (used when SCIEDU_AUTH=1) ----
@@ -831,13 +1015,131 @@ def end_session(token: str):
     conn().commit()
 
 
+# ---- remote MCP sign-in (OAuth 2.1 for Gemini Spark and other URL-based MCP clients; mcp_http.py) ----
+OAUTH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS oauth_clients (
+    client_id      TEXT PRIMARY KEY,
+    client_name    TEXT NOT NULL DEFAULT '',
+    redirect_uris  TEXT NOT NULL,                  -- JSON list; an authorize request must name one of them exactly
+    created_at     REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_codes (
+    code_hash       TEXT PRIMARY KEY,              -- sha256 of the one-time code
+    client_id       TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    redirect_uri    TEXT NOT NULL,
+    code_challenge  TEXT NOT NULL,                 -- PKCE S256
+    expires_at      REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+    token_hash  TEXT PRIMARY KEY,                  -- sha256; the token itself is never stored
+    kind        TEXT NOT NULL,                     -- access | refresh
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    client_id   TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
+    created_at  REAL NOT NULL,
+    expires_at  REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS oauth_tokens_by_user ON oauth_tokens(user_id, client_id);
+"""
+
+
+def oauth_add_client(client_name: str, redirect_uris: List[str], stale_before: float) -> str:
+    """Registers a client (RFC 7591) and drops clients registered before stale_before that never got a token."""
+    client_id = "mcp_" + secrets.token_urlsafe(18)
+    c = conn()
+    with c:
+        c.execute("DELETE FROM oauth_clients WHERE created_at < ? AND client_id NOT IN (SELECT client_id FROM oauth_tokens)",
+                  (stale_before,))
+        c.execute("INSERT INTO oauth_clients (client_id, client_name, redirect_uris, created_at) VALUES (?, ?, ?, ?)",
+                  (client_id, client_name, json.dumps(redirect_uris), time.time()))
+    return client_id
+
+
+def oauth_client(client_id: str) -> Optional[Dict[str, Any]]:
+    row = _row(conn().execute("SELECT * FROM oauth_clients WHERE client_id = ?", (client_id or "",)).fetchone())
+    if row:
+        row["redirect_uris"] = json.loads(row["redirect_uris"])
+    return row
+
+
+def oauth_save_code(code: str, client_id: str, user_id: str, redirect_uri: str, code_challenge: str, ttl: float):
+    now = time.time()
+    c = conn()
+    with c:
+        c.execute("DELETE FROM oauth_codes WHERE expires_at < ?", (now,))
+        c.execute("INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, expires_at) "
+                  "VALUES (?, ?, ?, ?, ?, ?)", (_token_hash(code), client_id, user_id, redirect_uri, code_challenge, now + ttl))
+
+
+def oauth_take_code(code: str) -> Optional[Dict[str, Any]]:
+    """The unexpired code's row, deleted in the same transaction: a code works once."""
+    c = conn()
+    with c:
+        row = _row(c.execute("SELECT * FROM oauth_codes WHERE code_hash = ?", (_token_hash(code or ""),)).fetchone())
+        if row:
+            c.execute("DELETE FROM oauth_codes WHERE code_hash = ?", (row["code_hash"],))
+    return row if row and row["expires_at"] > time.time() else None
+
+
+def oauth_issue(user_id: str, client_id: str, kind: str, ttl: float) -> str:
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    c = conn()
+    with c:
+        c.execute("DELETE FROM oauth_tokens WHERE expires_at < ?", (now,))
+        c.execute("INSERT INTO oauth_tokens (token_hash, kind, user_id, client_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+                  (_token_hash(token), kind, user_id, client_id, now, now + ttl))
+    return token
+
+
+def oauth_token(token: str, kind: str) -> Optional[Dict[str, Any]]:
+    """{user_id, name, client_id} of a live token of this kind."""
+    if not token:
+        return None
+    row = conn().execute(
+        "SELECT t.user_id, u.name, t.client_id FROM oauth_tokens t JOIN users u ON u.id = t.user_id "
+        "WHERE t.token_hash = ? AND t.kind = ? AND t.expires_at > ?", (_token_hash(token), kind, time.time())).fetchone()
+    return dict(row) if row else None
+
+
+def oauth_take_refresh(token: str) -> Optional[Dict[str, Any]]:
+    """A live refresh token's {user_id, client_id}, deleted with it: refresh tokens rotate on every use."""
+    found = oauth_token(token, "refresh")
+    if found:
+        c = conn()
+        with c:
+            gone = c.execute("DELETE FROM oauth_tokens WHERE token_hash = ?", (_token_hash(token),)).rowcount
+        if not gone:  # a concurrent refresh used it first
+            return None
+    return found
+
+
+def oauth_connections(user_id: str) -> List[Dict[str, Any]]:
+    """The account's connected MCP clients: name, first connection, latest token expiry."""
+    rows = conn().execute(
+        "SELECT t.client_id, c.client_name, MIN(t.created_at) AS connected_at, MAX(t.expires_at) AS expires_at "
+        "FROM oauth_tokens t JOIN oauth_clients c ON c.client_id = t.client_id WHERE t.user_id = ? AND t.expires_at > ? "
+        "GROUP BY t.client_id ORDER BY connected_at", (user_id, time.time())).fetchall()
+    return [dict(r) for r in rows]
+
+
+def oauth_revoke(user_id: str, client_id: Optional[str] = None) -> int:
+    """Ends the account's MCP tokens (one client's, or all of them); returns how many were removed."""
+    c = conn()
+    with c:
+        if client_id is None:
+            return c.execute("DELETE FROM oauth_tokens WHERE user_id = ?", (user_id,)).rowcount
+        return c.execute("DELETE FROM oauth_tokens WHERE user_id = ? AND client_id = ?", (user_id, client_id)).rowcount
+
+
 # ---- privacy: consent, export, delete (PRIVACY_AND_DEPLOYMENT.md §3) ----
 # Every table keyed by user_id besides users, courses, classes, lessons and sessions. Some are created by
 # engage.py and advisor.py in the same database; tables that don't exist yet are skipped.
 USER_DATA_TABLES = ("quiz_attempts", "xp_events", "quest_days", "engage_prefs", "freeze_days",
                     "activity_results", "review_items", "completed_courses", "student_notes", "semester_plans",
                     "student_carts", "advisor_prefs",
-                    "campus_intent", "campus_alerts", "campus_saved", "campus_user_classes")
+                    "campus_intent", "campus_alerts", "campus_saved", "campus_user_classes",
+                    "classroom_members", "classrooms")
 _SECRET_USER_COLUMNS = ("password", "token", "secret", "hash")
 
 
@@ -960,11 +1262,19 @@ def delete_user(user_id: str) -> Dict[str, int]:
     counts: Dict[str, int] = {}
     with c:
         course_ids = user_course_ids(user_id)
+        owned = [r[0] for r in c.execute("SELECT id FROM classrooms WHERE user_id = ?", (user_id,))]
+        if owned:  # the teacher's classrooms go with them: their students' memberships and published courses too
+            c.execute(f"DELETE FROM classroom_members WHERE classroom_id IN ({_marks(owned)})", owned)
+            c.execute(f"DELETE FROM classroom_courses WHERE classroom_id IN ({_marks(owned)})", owned)
+        if course_ids:
+            c.execute(f"DELETE FROM classroom_courses WHERE course_id IN ({_marks(course_ids)})", course_ids)
         counts["lessons"] = _delete_lessons(c, user_topic_ids(course_ids))
         for t in _existing_user_tables(c):
             counts[t] = c.execute(f"DELETE FROM {t} WHERE user_id = ?", (user_id,)).rowcount
         counts["sessions"] = c.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,)).rowcount
         counts["user_secrets"] = c.execute("DELETE FROM user_secrets WHERE user_id = ?", (user_id,)).rowcount
+        for t in ("oauth_tokens", "oauth_codes"):  # remote MCP sign-ins (mcp_http.py); never exported
+            counts[t] = c.execute(f"DELETE FROM {t} WHERE user_id = ?", (user_id,)).rowcount
         counts["classes"] = (c.execute(f"DELETE FROM classes WHERE course_id IN ({_marks(course_ids)})", course_ids).rowcount
                              if course_ids else 0)
         counts["courses"] = c.execute("DELETE FROM courses WHERE user_id = ?", (user_id,)).rowcount

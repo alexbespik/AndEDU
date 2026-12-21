@@ -179,8 +179,11 @@ def validate_spec(spec: Any) -> Tuple[Dict[str, Any], List[str]]:
             return decision_tree_engine.validate_decision_tree_spec(spec)
         except ImportError:
             return {}, ["simulation.kind 'decision_tree' is not available yet"]
+    if kind == "flow":
+        import flowspec  # pipes, hoses, tanks: continuity + Bernoulli (flowspec.py)
+        return flowspec.validate_flow(spec)
     if kind not in ("particles", "graph"):
-        return {}, ["simulation.kind must be 'particles', 'graph', 'math', 'geometry', 'fbd', 'chem' or 'decision_tree'"]
+        return {}, ["simulation.kind must be 'particles', 'graph', 'flow', 'math', 'geometry', 'fbd', 'chem' or 'decision_tree'"]
 
     params = _clean_params(spec.get("params"), errors)
     param_names = {p["name"] for p in params}
@@ -674,6 +677,11 @@ Element types: line/segment (x1,y1,x2,y2,dashed,arrow), angle_arc (x,y,radius,st
 """
 
 SPEC_GUIDE += "\n" + GEOMETRY_GUIDE
+
+
+from flowspec import FLOW_GUIDE  # noqa: E402  (flowspec imports simspec only inside its functions)
+
+SPEC_GUIDE += FLOW_GUIDE
 
 
 MATH_GUIDE = """

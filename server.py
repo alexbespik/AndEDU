@@ -117,7 +117,7 @@ RATE_LIMITS = {"course": 10, "class": 40, "agy": 60, "simulation": 20, "upload":
                "philin": 20, "philin_factcheck": 30,  # PHILIN: transcribe/positions per request, fact-checks per claim
                "campus": 30, "campus_sync": 6,
                "practice_grade": 600, "dialogue": 120,
-               "kit_tool": 3600, "logic_grade": 1200,
+               "kit_tool": 3600, "logic_grade": 1200, "classroom_join": 30,
                "client_error": 120, "voice_clip": 3600, "harness_login": 20}  # deterministic kit desks and the logic engine: no model  # server-graded kit items; philosophy figure dialogue (one model call each)  # campus events: interest keywords (one model call), manual feed sync
 RATE_SCALE = float(os.environ.get("SCIEDU_RATE_SCALE", "1"))
 _rate_hits: Dict[Tuple[str, str], List[float]] = {}
@@ -3187,10 +3187,11 @@ def require_topic_write(topic_id: str, incoming: Optional[Dict[str, Any]] = None
             raise not_admin("Only an administrator can change shared library lessons.")
 
 def topic_visible(topic: Dict[str, Any], courses: Optional[Dict[str, Any]] = None) -> bool:
-    """With accounts on, a lesson generated for someone's course is visible only to that person;
-    library topics (no course) stay shared. Lessons of a cleared problem sprint are hidden from everyone until it is
-    restored or purged. `courses` memoizes owner lookups across one listing. Light queries only (cleared ids,
-    cached, and the owner column): listings call this once per topic."""
+    """With accounts on, a lesson generated for someone's course is visible only to that person; a Teacher mode lesson
+    (authored course) also to the members of every classroom it is published to (teacher.py). Library topics (no
+    course) stay shared. Lessons of a cleared problem sprint are hidden from everyone until it is restored or purged.
+    `courses` memoizes the per-course answer across one listing. Light queries only (cleared ids, cached, and one
+    indexed lookup per course): listings call this once per topic."""
     cid = (topic.get("source") or {}).get("courseId")
     if not cid:
         return True
@@ -3199,11 +3200,13 @@ def topic_visible(topic: Dict[str, Any], courses: Optional[Dict[str, Any]] = Non
     if not scoped():
         return True
     me = CURRENT_USER.get()
+    if not me:
+        return False
     if courses is None:
-        owner = db.course_owner(cid)
-    else:
-        owner = courses[cid] if cid in courses else courses.setdefault(cid, db.course_owner(cid))
-    return bool(owner and me and owner == me["id"])
+        return db.course_viewable(cid, me["id"])
+    if cid not in courses:
+        courses[cid] = db.course_viewable(cid, me["id"])
+    return courses[cid]
 
 # Parsed topic files keyed on (mtime_ns, size): agy and editors write the files directly, so the stat is the key.
 _TOPIC_CACHE: Dict[Path, Tuple[Tuple[int, int], Dict[str, Any]]] = {}
@@ -3499,10 +3502,13 @@ def submit_quiz_answer(sub: QuizSubmission):
     rate_limit("quiz")
     if scoped():
         sub.userId = CURRENT_USER.get()["id"]
+    klass = db.class_for_topic(sub.topicId)
+    course = db.get_course(klass["course_id"]) if klass else None
+    # a classroom student answering a teacher's authored lesson: recorded for them, never on the teacher's class row
+    on_class_row = not (course and course.get("mode") == "authored" and course["user_id"] != sub.userId)
+    if scoped() and klass and on_class_row:
         # an answer to someone else's class must not change their score or adapt their course
-        klass = db.class_for_topic(sub.topicId)
-        if klass:
-            require_course(klass["course_id"])
+        require_course(klass["course_id"])
     topic = load_json_file(topic_path(sub.topicId), None)
     if topic is not None and not topic_visible(topic):
         raise HTTPException(status_code=404, detail="Topic not found")
@@ -3517,7 +3523,8 @@ def submit_quiz_answer(sub: QuizSubmission):
     record["timestamp"] = time.time()
     with _file_lock, open(RESULTS_FILE, "a", encoding="utf-8") as f:
         f.write(json.dumps(record) + "\n")
-    class_progress = db.record_attempt(sub.userId, sub.topicId, sub.questionId, sub.selected, sub.isCorrect)
+    class_progress = db.record_attempt(sub.userId, sub.topicId, sub.questionId, sub.selected, sub.isCorrect,
+                                       update_class=on_class_row)
     if class_progress:
         if class_progress.get("justCompleted"):
             class_progress["adapted"] = adapt_next_class(class_progress)  # first, so a released class gets its instruction
@@ -3684,7 +3691,7 @@ def adapt_next_class(progress: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     score = progress["score"]
     if ADAPT_LOW <= score < ADAPT_HIGH:
         return None
-    if (db.get_course(progress["courseId"]) or {}).get("mode") == "problem_sprint":
+    if (db.get_course(progress["courseId"]) or {}).get("mode") in ("problem_sprint", "authored"):  # the teacher's own text stays
         return None
     nxt = db.next_unstarted_class(progress["courseId"], progress["seq"])
     if not nxt or nxt["status"] == "generating":
@@ -4098,6 +4105,23 @@ def _topic_brief(topic: Dict[str, Any], limit: int = 5000) -> str:
     return (f"Title: {topic.get('title')}\nCategory: {topic.get('category')}\nSummary: {topic.get('summary')}\n"
             f"Key formulas: {cheat}\nNotes:\n{(topic.get('markdownContent') or '')[:limit]}")
 
+_FLUID_RE = re.compile(r"bernoulli|venturi|torricelli|continuity equation|fluid (flow|dynamics)|flow rate|"
+                       r"\bhose|\bpipe|nozzle|siphon|sump pump|\bpump\b|volume flow|A_?1\s*v_?1", re.I)
+_MOTION_RE = re.compile(r"projectile|pendulum|spring|collision|momentum|orbit|kinematic|newton'?s|"
+                        r"free fall|incline|friction|circular motion|torque|charge[sd]? in|lorentz", re.I)
+
+
+def _sim_kind_errors(spec: Dict[str, Any], text: str) -> List[str]:
+    """A physics topic gets a picture of the apparatus, not a chart (students asked for the hose, not a graph)."""
+    if spec.get("kind") != "graph":
+        return []
+    if _FLUID_RE.search(text):
+        return ['this is a fluid-flow topic: use kind "flow" and draw the pipe/hose/tank from the topic\'s example, not a graph']
+    if _MOTION_RE.search(text):
+        return ['this topic has moving bodies: use kind "particles" (or "fbd" for a static force diagram), not a graph']
+    return []
+
+
 async def author_simulation(context: str, focus: str = "", attempts: int = 3, math: bool = False, chem: bool = False) -> Dict[str, Any]:
     """Asks Gemini for a SimSpec and feeds validator errors back until it passes."""
     focus_text = focus or "the central concept of the topic"
@@ -4122,11 +4146,22 @@ Format:
 {CHEM_GUIDE}
 Return only one JSON object of kind "chem"."""
     else:
-        prompt = f"""You design an interactive teaching simulation for &.edu in the SimSpec v1 format below. Choose the kind that fits the topic:
-- "particles": a physical scenario with moving bodies (projectiles, pendulums via rods, springs, orbits, collisions, charges in fields). Build the apparatus from the primitives (anchors, links, springs, forces, ground and walls). Add "series" and "readouts" for live graphs, and "overlays" for force and energy views, when they help.
-- "graph": a relation y = f(x, t) (waves, gas laws, distributions, any relation between two quantities). Use it for waves and gas laws.
-- "geometry" / "fbd": a static diagram of geometry or forces.
-If the topic has no physical scenario, plot its central relationship as a "graph". Give 2-5 sliders with sensible ranges and units, use only quantities the topic gives or standard constants, and write a description that tells the student what to try.
+        prompt = f"""You design an interactive teaching simulation for &.edu in the SimSpec v1 format below.
+The student must SEE the physical situation itself: the hose, the pipe, the pendulum, the cart on the ramp, the
+charges, the orbit. A chart of one quantity against another is NOT a simulation of a physical topic; students
+called those "stupid graphs" and learned nothing from them. Choose the kind in this order:
+- "flow": anything with a fluid moving through pipes, hoses, nozzles, Venturi tubes or out of a tank (Bernoulli,
+  continuity, Torricelli, pumps, siphons). Build the actual apparatus from the topic's own example (its heights,
+  diameters, flow rate and pressures as sliders) and label the points the lesson compares (1, 2, ...).
+- "particles": anything with moving bodies (projectiles, pendulums via rods, springs, orbits, collisions, charges in
+  fields, buoyant blocks). Build the apparatus from the primitives (anchors, links, springs, forces, ground and walls),
+  turn on the overlays that show the idea (forces, energy, momentum) and add "series"/"readouts" for live numbers.
+- "geometry" / "fbd": a static diagram of geometry or forces (inclines, tension, torque, statics).
+- "graph": ONLY for a relation with no apparatus to draw (a probability distribution, a gas law curve).
+  Use it for waves and gas laws (an animated y(x, t) is the string itself). Never for fluids or mechanics.
+If the topic gives a worked example (numbers, a sketch), simulate exactly that example so its answer appears on screen.
+Give 2-5 sliders with sensible ranges and units, use only quantities the topic gives or standard constants, and write
+a description that tells the student what to drag and what to watch.
 
 {data}
 
@@ -4134,6 +4169,7 @@ Format:
 {SPEC_GUIDE}
 Return only one JSON object."""
     last_errors: List[str] = []
+    fallback: Optional[Dict[str, Any]] = None
     for _ in range(attempts):
         attempt_prompt = prompt if not last_errors else (
             prompt + "\nYour previous JSON failed validation with these errors. Fix ALL of them and return the full corrected JSON:\n- "
@@ -4144,9 +4180,15 @@ Return only one JSON object."""
             last_errors = [f"response was not valid JSON ({e.msg})"]
             continue
         spec, errors = validate_spec(raw)
+        if not errors and not (math or chem):
+            errors = _sim_kind_errors(spec, context + " " + focus)
+            if errors:
+                fallback = spec  # a valid graph still beats no simulation if every retry insists on one
         if not errors:
             return spec
         last_errors = errors
+    if fallback:
+        return fallback
     raise RuntimeError("Could not produce a valid simulation: " + "; ".join(last_errors[:5]))
 
 def _np_fill_blank(p, base):
@@ -5535,6 +5577,7 @@ def change_password(body: PasswordChangeRequest, request: Request):
     db.set_password_and_secret(uid, stored, GEMINI_SECRET, sealed)  # sealed first: nothing is written if that fails
     auth = request.headers.get("authorization") or ""
     db.end_user_sessions(uid, keep_token=auth[7:].strip() if auth.lower().startswith("bearer ") else None)
+    db.oauth_revoke(uid)  # remote MCP apps (mcp_http.py) signed in with the old password connect again
     if row and sealed is None:
         out["keyRemoved"] = True
         out["message"] = ("Your saved Gemini key was removed: this computer has no device key to keep it locked "
@@ -7782,7 +7825,7 @@ agy_create_simulation_tool = types.FunctionDeclaration(
         properties={
             "topic_id": types.Schema(type="STRING", description="Existing topic ID to attach the simulation to"),
             "focus": types.Schema(type="STRING", description="What the simulation should let the student explore, e.g. 'how damping changes the decay of a spring-mass oscillator'"),
-            "kind": types.Schema(type="STRING", description="'math' for the math kit (epsilon-delta, Riemann sums, Taylor series...), 'chem' for chemistry widgets (kinetics, titration, equilibrium, gas law...), 'physics' for moving bodies and graphs, or 'auto'"),
+            "kind": types.Schema(type="STRING", description="'math' for the math kit (epsilon-delta, Riemann sums, Taylor series...), 'chem' for chemistry widgets (kinetics, titration, equilibrium, gas law...), 'physics' for the real apparatus (pipes, hoses, pumps and tanks with moving water and pressure gauges; moving bodies), or 'auto'"),
         },
         required=["topic_id", "focus"]
     )
@@ -8145,7 +8188,9 @@ MAX_PROPOSED_CODE = 20_000
 AGY_SYSTEM_PROMPT = (
     "You are the assistant inside &.edu, a study app for math, code, sciences, history, languages, philosophy, psychology and course advising. "
     "You can change the workspace with your tools; use them instead of only describing changes:\n"
-    "- `create_simulation` builds an interactive simulation for a topic (kind math, chem, physics or auto).\n"
+    "- `create_simulation` builds an interactive simulation for a topic (kind math, chem, physics or auto). Physics simulations draw the real "
+    "apparatus (a hose with flowing water and pressure gauges, a pendulum, a cart), not a chart: when the student asks to see the actual "
+    "setup or an example from their notes, call it with a focus that names that exact setup and its numbers.\n"
     "- `create_or_update_lesson` writes a lesson with a cheat sheet and quiz (a matching simulation is built in the background). "
     "Only write what you are confident is correct. Each quiz question has one unambiguous correct option; the app re-solves every question and drops or corrects keys that do not hold.\n"
     "- `set_simulation_config` changes the built-in billiard-collisions simulation only.\n"
@@ -8573,6 +8618,32 @@ app.include_router(philin.build_router(rate_limit=rate_limit, current_user=CURRE
 app.include_router(sprint.build_router(rate_limit=rate_limit, require_course=lambda cid: require_course(cid),
                                        public_course=lambda c: public_course(c), course_event=lambda cid: course_event(cid),
                                        topics_changed=lambda: emit_event("TOPIC_UPDATED", {"autoSelect": False})))
+import teacher  # noqa: E402  (Teacher mode: authored courses, AI lesson drafts, classrooms and their scores)
+app.include_router(teacher.build_router(
+    rate_limit=rate_limit, current_user=CURRENT_USER.get, scoped=scoped, workspaces=WORKSPACES,
+    require_course=lambda cid: require_course(cid), require_topic_id=require_topic_id, slugify=slugify,
+    load_topic=lambda tid: load_json_file(topic_path(tid), None),
+    save_topic=lambda t, cid: save_topic(t, auto_select=False, course_id=cid),
+    unlink_topic=lambda tid: _unlink_topic(None, tid), normalize_topic=lambda t: normalize_topic(t), redact=redact_for_client,
+    gemini_json=lambda *a, **k: gemini_json(*a, **k),  # looked up per call (tests stub it)
+    data_notice=DATA_NOTICE, fence=fence, workspace_extras=lambda ws: WORKSPACE_EXTRAS.get(ws, ""),
+    friendly_error=lambda e: friendly_ai_error(e), topics_changed=lambda: emit_event("TOPIC_UPDATED", {"autoSelect": False})))
+
+
+def _mcp_verify_login(request: Request, name: str, password: str) -> Optional[Dict[str, Any]]:
+    """Remote MCP sign-in (mcp_http.py): {id, name} of an account with this password. Accounts without a password never
+    connect: anyone who reaches the public address could otherwise open one on this computer by its name."""
+    auth_rate_limit(request)
+    user = db.get_user_by_name(" ".join((name or "").split())[:40])
+    if not user or not user.get("password_hash") or not password:
+        return None
+    ok = (_verify_local_password(user, password) is not None if local_mode()
+          else db.check_password(password, user["password_hash"]))
+    return {"id": user["id"], "name": user["name"]} if ok else None
+
+import mcp_http  # noqa: E402  (remote MCP for Gemini Spark: Streamable HTTP + OAuth 2.1; before the frontend mount)
+mcp_http.register(app, scoped=scoped, local_mode=local_mode, verify_login=_mcp_verify_login, current_user=CURRENT_USER.get,
+                  allowed_hosts=ALLOWED_HOSTS)
 
 # Deployment: serve the built frontend (npm run build -> dist/) from the same server, so no Vite is needed.
 DIST_DIR = Path(__file__).parent / "dist"
