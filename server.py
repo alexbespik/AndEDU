@@ -3592,7 +3592,7 @@ def submit_quiz_answer(sub: QuizSubmission):
     with _file_lock, open(RESULTS_FILE, "a", encoding="utf-8") as f:
         f.write(json.dumps(record) + "\n")
     class_progress = db.record_attempt(sub.userId, sub.topicId, sub.questionId, sub.selected, sub.isCorrect,
-                                       update_class=on_class_row)
+                                       on_class_row=on_class_row)
     if class_progress:
         if class_progress.get("justCompleted"):
             class_progress["adapted"] = adapt_next_class(class_progress)  # first, so a released class gets its instruction

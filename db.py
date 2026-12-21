@@ -608,15 +608,15 @@ def reset_class_progress(class_id: str, topic_id: Optional[str]):
 
 
 def record_attempt(user_id: Optional[str], topic_id: str, question_id: str, selected: int, is_correct: bool,
-                   update_class: bool = True):
-    """Stores one answer. The class row's score follows it unless update_class is False (a classroom student answering
+                   on_class_row: bool = True):
+    """Stores one answer. The class row's score follows it unless on_class_row is False (a classroom student answering
     a teacher's authored lesson: their answers count for them, never on the teacher's class row)."""
     c = conn()
     c.execute("INSERT INTO quiz_attempts (user_id, topic_id, question_id, selected, is_correct, created_at) "
               "VALUES (?, ?, ?, ?, ?, ?)", (user_id, topic_id, str(question_id), selected, int(is_correct), time.time()))
     c.commit()
     # A class's score is the share of its quiz questions whose LATEST attempt is correct.
-    klass = class_for_topic(topic_id) if update_class else None
+    klass = class_for_topic(topic_id) if on_class_row else None
     if not klass:
         return None
     rows = c.execute("""
