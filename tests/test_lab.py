@@ -1066,6 +1066,20 @@ class Deployment(unittest.TestCase):
                                                         if l.startswith("COPY"))))
         self.assertEqual(needed - copied, set())
 
+    def test_desktop_bundle_leaves_out_no_module_the_server_imports(self):
+        import re
+        root = Path(server.__file__).parent
+        local = {p.stem for p in root.glob("*.py")}
+        needed, todo = set(), ["server"]
+        while todo:
+            src = (root / f"{todo.pop()}.py").read_text(encoding="utf-8")
+            for m in re.findall(r"^\s*(?:import|from)\s+(\w+)", src, re.M):
+                if m in local and m not in needed:
+                    needed.add(m); todo.append(m)
+        stage = (root / "scripts" / "desktop_stage.sh").read_text(encoding="utf-8")
+        excluded = set(re.findall(r"':!:(\w+)\.py'", stage))
+        self.assertEqual(needed & excluded, set())
+
     def test_cors_preflight_is_not_blocked_by_sign_in(self):
         server.AUTH_REQUIRED = True
         try:

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stages what the desktop app bundles (electron-builder.yml extraResources):
-#   build/desktop/backend/          tracked root *.py (not mcp_server.py), dist/, public/diagrams/, seed/topics/
+#   build/desktop/backend/          tracked root *.py, dist/, public/diagrams/, seed/topics/
 #   build/desktop/python-<target>/  python-build-standalone + the locked wheels for that target
 # Usage: scripts/desktop_stage.sh [mac-arm64|mac-x64|linux-x64|linux-arm64 ...]   (default: all four;
 #        a bare arm64 or x64 means the mac build). Linux targets can be staged on a Mac.
@@ -49,7 +49,8 @@ stage_backend() {
   npm run build
   rm -rf "$OUT/backend"
   mkdir -p "$OUT/backend/public/diagrams" "$OUT/backend/seed/topics" "$OUT/backend/content/quotes"
-  git ls-files -z -- '*.py' ':!:*/*' ':!:mcp_server.py' | xargs -0 -I{} cp {} "$OUT/backend/"
+  # every root module: server.py imports mcp_http, which imports mcp_server (remote MCP stays off on the desktop)
+  git ls-files -z -- '*.py' ':!:*/*' | xargs -0 -I{} cp {} "$OUT/backend/"
   cp desktop_main.py "$OUT/backend/"   # the launcher, even before it is committed
   cp -R dist "$OUT/backend/dist"
   git ls-files -z -- 'public/diagrams' | xargs -0 -I{} cp {} "$OUT/backend/public/diagrams/"

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "&.edu for ChatGPT, Gemini and Claude",
   "description": "Adaptive &.edu courses and lessons, with quizzes, practice, flashcards, simulations and a tutor, written by your ChatGPT, Gemini or Claude chat.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "permissions": ["storage", "unlimitedStorage", "clipboardRead"],
   "background": { "service_worker": "background.js" },
   "content_security_policy": {
