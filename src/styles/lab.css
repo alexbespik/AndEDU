@@ -1544,6 +1544,7 @@ code, kbd, pre, .num { font-family: var(--font-mono); }
 .desktop-key-card p { margin: 0; font-size: 0.92rem; color: var(--ink-soft); }
 .desktop-key-card form { display: flex; flex-direction: column; gap: var(--space-2); }
 .desktop-key-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.desktop-key-connect { display: flex; flex-direction: column; gap: var(--space-2); padding-bottom: var(--space-2); border-bottom: 1px solid var(--rule); }
 .desktop-key-providers { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; border: 0; font-size: 0.92rem; }
 .desktop-key-providers legend { font-weight: 600; margin-bottom: var(--space-1); padding: 0; }
 .desktop-key-providers label { display: inline-flex; align-items: center; gap: var(--space-1); }

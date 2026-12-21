@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { KeyRound } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { KeyRound, LogIn } from 'lucide-react';
 import { api } from '../lib/api';
+import ConnectAI from './ConnectAI';
 
 const STORE = {
   darwin: 'your macOS Keychain',
@@ -48,6 +49,11 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const connectBtn = useRef(null);
+  // The admin of this computer can sign in with an AI account instead of pasting a key (Connect AI: each tool's own
+  // browser sign-in, OAuth). Other accounts keep their own key: the tools sign in as the computer's user.
+  const canConnect = Boolean(account?.isAdmin);
   const hasKey = account?.keyState && account.keyState !== 'none';
   const canReuse = account?.keyState === 'ok' && !account.keyInvalid && (view === 'choose' || view === 'manage');
   const choose = (next) => { setMode(next); setKey(''); setError(''); setConfirmRemove(false); };
@@ -97,6 +103,20 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
       setSaving(false);
     } finally {
       removeLegacyFile();
+    }
+  };
+
+  // Back from Connect AI: with a tool chosen, no key is needed, so Fast mode is saved and the card closes.
+  const connectClosed = async () => {
+    setConnectOpen(false);
+    try {
+      const h = await api('/api/harness');
+      const tool = h.active && h.providers.find((p) => p.id === h.active);
+      if (!tool) return;
+      if (!account?.geminiMode) await api('/api/me/gemini-key', { method: 'PUT', body: { mode: 'fast' } });
+      onDone?.(`Signed in: the assistant uses ${tool.name}.`);
+    } catch (err) {
+      setError(err.message || 'Connect AI could not be checked.');
     }
   };
 
@@ -156,6 +176,19 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
           )}
           {!mode ? (
             <>
+              {canConnect && (
+                <div className="desktop-key-connect">
+                  <p><strong>Sign in with an AI account you already have.</strong> No key to paste: sign in through the
+                    tool's own browser page (OAuth) with ChatGPT (Codex), Gemini (Antigravity), GitHub Copilot or Claude Code
+                    (Console).</p>
+                  <div className="desktop-key-actions">
+                    <button type="button" ref={connectBtn} className="btn btn-sm btn-primary" disabled={saving} onClick={() => setConnectOpen(true)}>
+                      <LogIn size={14} aria-hidden="true" /> Sign in with your AI account
+                    </button>
+                  </div>
+                  <p className="desktop-key-note">Or use an API key:</p>
+                </div>
+              )}
               {view !== 'choose' && <p><strong>Do you have a paid AI API key?</strong></p>}
               <p>&amp;.edu works with a key from Google Gemini, OpenAI (ChatGPT) or Anthropic (Claude).</p>
               <p><strong>Yes — Checked mode.</strong> A second AI pass double-checks quiz answers, and fact checks
@@ -166,7 +199,7 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
                 won't get a second AI check. A free Gemini key is enough for generation.</p>
               <div className="desktop-key-actions">
                 <button type="button" className="btn btn-sm btn-quiet" disabled={saving} onClick={() => choose('checked')}>Yes, I have a paid key</button>
-                <button type="button" className="btn btn-sm btn-primary" disabled={saving} onClick={() => choose('fast')}>No, use Fast mode</button>
+                <button type="button" className={`btn btn-sm ${canConnect ? 'btn-quiet' : 'btn-primary'}`} disabled={saving} onClick={() => choose('fast')}>No, use Fast mode</button>
               </div>
             </>
           ) : (
@@ -223,6 +256,7 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
           </div>
         </>
       )}
+      {canConnect && <ConnectAI open={connectOpen} onClose={connectClosed} returnFocus={connectBtn} />}
     </aside>
   );
 }
