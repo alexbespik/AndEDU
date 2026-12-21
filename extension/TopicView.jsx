@@ -1,6 +1,6 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Award, BookOpen, CalendarRange, Check, ChevronLeft, ChevronRight, Compass, Copy, Layers, MessageCircleQuestion, Puzzle, Sparkles, X, Zap,
+  Award, BookOpen, CalendarRange, Check, ChevronLeft, ChevronRight, Compass, Copy, Layers, MessageCircleQuestion, Plus, Puzzle, Sparkles, X, Zap,
 } from 'lucide-react';
 import prompts from 'virtual:andedu-lesson-prompt';
 import Md, { MdInline, TextOnlyMarkdown } from '../src/components/Md.jsx';
@@ -8,18 +8,21 @@ import QuizEngine from '../src/components/QuizEngine.jsx';
 import { useCommissar } from '../src/lib/commissar.js';
 import PracticeDeck from '../src/components/PracticeDeck.jsx';
 import { FlashcardDeck, SpeedRound, TimelineView } from '../src/components/Activities.jsx';
-import MermaidViewer from '../src/components/MermaidViewer.jsx';
+import MermaidViewer, { diagramLabels } from '../src/components/MermaidViewer.jsx';
 import ErrorBoundary from '../src/components/ErrorBoundary.jsx';
 import LoadingPanel from '../src/components/LoadingPanel.jsx';
 import { ExplainAnswerContext } from '../src/components/ExplainDialog.jsx';
 import { buildExplainPrompt, buildSimulationPrompt, buildTutorPrompt, parseExplainReply, parseSimulationReply, parseTutorReply } from './asks.js';
+import { DECK_LIMIT, buildExtraPrompt, parseExtraReply } from './lessonServices.js';
+import LessonWalkthrough from './LessonWalkthrough.jsx';
 import { KEYS, get, scheduleReview, set } from './store.js';
 
 const SpecSim = lazy(() => import('../src/simulations/SpecSim.jsx'));
 const MATH_RE = /math|calculus|algebra|geometry|trigonometr|statistic|probabilit|limit|derivative|integra|series|vector|matri/i;
 
-function LessonTab({ topic }) {
+function LessonTab({ topic, provider, ask, onSaveTopic }) {
   const [copied, setCopied] = useState(null);
+  const rootRef = useRef(null);
   async function copy(text, i) {
     try {
       await navigator.clipboard.writeText(text);
@@ -27,13 +30,14 @@ function LessonTab({ topic }) {
     } catch { /* the page refused the clipboard; the formula stays visible */ }
   }
   return (
-    <div className="stack">
+    <div className="stack" ref={rootRef}>
+      <LessonWalkthrough topic={topic} rootRef={rootRef} provider={provider} ask={ask} onSaveTopic={onSaveTopic} />
       {topic.cheatSheet?.length > 0 && (
         <section className="stack-sm" aria-labelledby="formulas-h">
           <h2 id="formulas-h" style={{ fontSize: '1.2rem' }}>Key formulas</h2>
           <div className="formula-grid">
             {topic.cheatSheet.map((item, i) => (
-              <div key={i} className="formula">
+              <div key={i} className="formula" data-explain={`f${i}`} data-explain-text={`${item.label ? `${item.label}: ` : ''}${item.formula}`}>
                 <div style={{ minWidth: 0 }}>
                   {item.label && <span className="lbl"><MdInline>{item.label}</MdInline></span>}
                   <div className="tex"><MdInline>{`$${item.formula}$`}</MdInline></div>
@@ -47,8 +51,36 @@ function LessonTab({ topic }) {
           </div>
         </section>
       )}
-      {topic.mermaid && <ErrorBoundary quiet><MermaidViewer chart={topic.mermaid} /></ErrorBoundary>}
-      <section className="panel"><Md className="prose">{topic.markdownContent}</Md></section>
+      {topic.mermaid && (
+        <div data-explain="diagram" data-explain-text={diagramLabels(topic.mermaid)}>
+          <ErrorBoundary quiet><MermaidViewer chart={topic.mermaid} /></ErrorBoundary>
+        </div>
+      )}
+      <section className="panel"><Md className="prose" explainIds>{topic.markdownContent}</Md></section>
+    </div>
+  );
+}
+
+/** Five more flashcards or practice items written by the chat, added after the ones already graded. */
+function MoreItems({ topic, kind, provider, ask, onSaveTopic }) {
+  const cards = kind === 'flashcards';
+  const count = topic[kind]?.length || 0;
+  async function more() {
+    try {
+      const list = await ask({
+        crumb: cards ? 'more flashcards' : 'more practice', title: `More ${cards ? 'flashcards' : 'practice'}: ${topic.title}`,
+        submitLabel: 'Add them', prompt: (requestId) => buildExtraPrompt(prompts, topic, kind, requestId),
+        parse: (raw, requestId) => parseExtraReply(raw, requestId, topic, kind),
+      });
+      onSaveTopic({ ...topic, [kind]: list });
+    } catch { /* cancelled */ }
+  }
+  if (count >= DECK_LIMIT) return null;
+  return (
+    <div className="btn-row">
+      <button type="button" className="btn btn-quiet btn-sm" onClick={more}>
+        <Plus size={14} aria-hidden="true" />{count ? 'More' : 'Write some'} {cards ? 'flashcards' : 'practice'} with {provider}
+      </button>
     </div>
   );
 }
@@ -201,8 +233,8 @@ export default function TopicView({ record, provider, ask, onSaveTopic, onRetryS
     { id: 'theory', label: 'Lesson', icon: BookOpen },
     { id: 'simulation', label: 'Simulation', icon: Compass },
     { id: 'quiz', label: 'Quiz', icon: Award, count: topic.quiz.length },
-    ...(topic.practice?.length ? [{ id: 'practice', label: 'Practice', icon: Puzzle, count: topic.practice.length }] : []),
-    ...(topic.flashcards?.length ? [{ id: 'cards', label: 'Flashcards', icon: Layers, count: topic.flashcards.length }] : []),
+    { id: 'practice', label: 'Practice', icon: Puzzle, count: topic.practice?.length },
+    { id: 'cards', label: 'Flashcards', icon: Layers, count: topic.flashcards?.length },
     ...(topic.quiz.length >= 3 ? [{ id: 'speed', label: 'Speed round', icon: Zap }] : []),
     ...(topic.timeline?.length ? [{ id: 'timeline', label: 'Timeline', icon: CalendarRange, count: topic.timeline.length }] : []),
     { id: 'tutor', label: 'Tutor', icon: MessageCircleQuestion },
@@ -274,11 +306,21 @@ export default function TopicView({ record, provider, ask, onSaveTopic, onRetryS
           )}
 
           <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-            {tab === 'theory' && <LessonTab topic={topic} />}
+            {tab === 'theory' && <LessonTab topic={topic} provider={provider} ask={ask} onSaveTopic={onSaveTopic} />}
             {tab === 'simulation' && <SimulationTab topic={topic} provider={provider} ask={ask} onSaveTopic={onSaveTopic} />}
             {tab === 'quiz' && <LessonQuiz topic={topic} onScore={onScore} onAskTutor={(focus) => { setTutorFocus(focus); setTab('tutor'); }} />}
-            {tab === 'practice' && <PracticeDeck items={topic.practice} topicId={topic.id} />}
-            {tab === 'cards' && <FlashcardDeck cards={topic.flashcards} topicId={topic.id} />}
+            {tab === 'practice' && (
+              <div className="stack">
+                {topic.practice?.length > 0 && <PracticeDeck items={topic.practice} topicId={topic.id} />}
+                <MoreItems topic={topic} kind="practice" provider={provider} ask={ask} onSaveTopic={onSaveTopic} />
+              </div>
+            )}
+            {tab === 'cards' && (
+              <div className="stack">
+                {topic.flashcards?.length > 0 && <FlashcardDeck cards={topic.flashcards} topicId={topic.id} />}
+                <MoreItems topic={topic} kind="flashcards" provider={provider} ask={ask} onSaveTopic={onSaveTopic} />
+              </div>
+            )}
             {tab === 'speed' && <SpeedRound quiz={topic.quiz} topicId={topic.id} userId="local" />}
             {tab === 'timeline' && <TimelineView events={topic.timeline} topicId={topic.id} />}
             {tab === 'tutor' && <TutorTab topic={topic} provider={provider} ask={ask} focus={tutorFocus} onFocusUsed={focusUsed} />}

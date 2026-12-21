@@ -9,6 +9,11 @@ study in your browser.
 - **Courses**: a short diagnostic quiz and a plan of classes, then one class at a time, written from your diagnostic
   and earlier quiz scores. A class quiz under 50% makes the next class easier; 90% or more makes it harder.
 - **Review**: every quiz question you miss comes back after 1, 3, 7, 14 and 30 days.
+- **Diagrams and drawings**: lessons come illustrated like a textbook page. The prompt asks the chat for Mermaid
+  diagrams (flowcharts, sequence and state diagrams, mind maps, timelines, pie, bar and line charts), hand-drawn SVG
+  pictures (apparatus, cells, circuits, force diagrams, graph sketches), tables, checklists and Note/Tip/Warning
+  callouts. The studio draws them in place; **Enlarge** opens a picture full screen with zoom, and **Source** shows
+  and copies what the chat wrote. The tutor and **Explain my answer** may add one picture too.
 - **Practice**: 20 types the browser grades by itself, including fill in the blank, numeric, order steps, match pairs,
   cloze, sort, odd one out, spot the bug, categorize, cause and effect, source analysis, translation, word bank,
   listening and conjugation.
@@ -62,9 +67,18 @@ Auto mode only works in a new, empty chat. It stops instead of guessing when the
 shows a dialog, an error, a usage limit or a sign-in page, or does not answer in time. Every failure offers
 **Copy and paste instead**.
 
-### Tutor, Explain my answer and Build a simulation
+### Tutor, Explain my answer, Build a simulation, Explain it to me, More practice
 
-These also go through the chat, one request each, in whichever mode you use.
+These also go through the chat, one request each, in whichever mode you use. **Explain it to me** writes a guided
+walkthrough that highlights the lesson's blocks with captions (and the browser's voice, if you press Play);
+**More practice** and **More flashcards** add five new items after the ones you already did.
+
+### Diagrams and drawings
+
+Diagrams are written in Mermaid inside `~~~mermaid` fences and drawings in SVG inside `~~~svg` fences (tildes, so they
+can't end the chat's JSON code block early). A drawing is shown as an image, which the browser renders without
+scripts, links or downloads; a diagram Mermaid can't draw, or an SVG that isn't valid, is shown as its source instead.
+In the dark theme both are inverted, like the concept map. Lessons may be up to 60,000 characters of Markdown.
 
 ### Commissar mode
 

@@ -1,6 +1,6 @@
 import { PRACTICE_TYPES, normalizeCheatSheet, normalizeFlashcards, normalizeMermaid, normalizePractice, normalizeTimeline } from './topic.js';
 
-export const LIMITS = Object.freeze({ goal: 300, notes: 12_000, reply: 100_000 });
+export const LIMITS = Object.freeze({ goal: 300, notes: 12_000, reply: 200_000, lesson: 60_000 });
 export const LEVELS = Object.freeze({ basic: 'Foundations', standard: 'Intermediate', advanced: 'Advanced' });
 // server.WORKSPACE_EXTRAS keys: the subject decides which extra practice types the class asks for
 export const SUBJECTS = Object.freeze({ '': 'Any subject', math: 'Math', lab: 'Science', code: 'Programming', history: 'History', language: 'Language' });
@@ -82,8 +82,32 @@ export function normalizeQuiz(items, { min = 3, max = 10 } = {}) {
   });
 }
 
+// The studio draws these inside lesson Markdown (src/components/Md.jsx: RichFigure, remarkCallouts). Fences use
+// tildes: the reply itself is a ```json block, and a backtick fence inside one of its strings can end it early.
+const SVG_RULES = `one <svg> element with xmlns='http://www.w3.org/2000/svg', a viewBox no wider than 960, single-quoted attributes (so the JSON needs no escaped quotes) and a <title> naming the drawing. Use only shapes, paths, lines, polygons, text, groups, markers and gradients; label every part with <text> at font-size 14 or more; dark strokes and text on a transparent background, with colour fills to tell parts apart. No scripts, event attributes, <style>, <image>, links, foreignObject or external references`;
+
+export const VISUALS_GUIDE = `VISUALS: the studio draws rich Markdown, so make markdownContent look like a well-illustrated textbook page, not a wall of text.
+- Structure: ## and ### headings, numbered lists for procedures, nested bullet lists, **bold** key terms, GFM tables for comparisons, properties and data (header row first), and "- [ ] ..." checklists for self-checks.
+- Callouts: 2-4 blockquotes whose first line is [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION], e.g. "> [!TIP]\\n> Check the units first.". Use them for the key insight, a memory aid and the common mistakes.
+- Diagrams: 1-3 Mermaid diagrams, each in its own ~~~mermaid fence (tildes, never backticks). Pick the type that fits: flowchart LR or TD for processes, causes and decisions; sequenceDiagram for interactions over time; stateDiagram-v2; classDiagram; erDiagram; mindmap for how a topic breaks down; timeline for dates; pie for shares; xychart-beta for bar or line charts of real numbers; quadrantChart; gantt. Give each a title where the type allows ("title ..." line). Quote every node and edge label like A["label"] and -->|"label"|; no LaTeX, $, braces or backslashes in diagram text.
+- Drawings: 1-2 hand-drawn SVG pictures, each in its own ~~~svg fence, whenever the idea is a picture: a labelled apparatus, cell or organ, a circuit, a force or field diagram, a graph sketch with labelled axes, a geometric construction, a map sketch, a data structure. Each is ${SVG_RULES}. Keep each drawing under 6000 characters.
+- Put every visual right after the paragraph it illustrates and refer to it in the text. Visuals add to the explanation, never replace it, and never give away quiz or practice answers. Diagram and drawing text is plain: no Markdown or LaTeX inside fences.`;
+
+/** For the tutor and short answers: one picture when it helps. */
+export const VISUALS_BRIEF = `When a picture makes the point faster than words, add one small visual to your Markdown: a ~~~mermaid fence (any Mermaid diagram type; quote labels like A["label"]; no LaTeX in it) or a ~~~svg fence holding ${SVG_RULES}. Tables, numbered lists and "> [!TIP]" callouts are welcome too.`;
+
+const SVG_FENCE = /^[ \t]*(`{3,}|~{3,})[ \t]*svg\b[^\n]*\n([\s\S]*?)\n[ \t]*\1[ \t]*$/gim;
+
+/** Lesson Markdown for a follow-up prompt: SVG source is long and says little to a reader, so each drawing becomes its title. */
+export function promptMarkdown(markdown) {
+  return String(markdown ?? '').replace(SVG_FENCE, (_, _fence, body) => {
+    const title = (body.match(/<title[^>]*>([^<]{1,160})<\/title>/i)?.[1] || '').replace(/\s+/g, ' ').trim();
+    return `[Drawing${title ? `: ${title}` : ''}]`;
+  });
+}
+
 const LESSON_RULES = `a class object with title, category, difficulty, summary, markdownContent, cheatSheet, mermaid, quiz, practice, flashcards and simulation (and timeline when the class asks for one).
-Use a real class title, not the title instruction above. Use Markdown and LaTeX but no links, images or HTML. Don't include verification verdicts.
+Use a real class title, not the title instruction above. Use Markdown and LaTeX but no links, Markdown images or HTML outside the ~~~svg fences. Don't include verification verdicts.
 Practice items may only use these types: ${PRACTICE_TYPES.join(', ')}. Leave out "draw", "code" and every other type: this app cannot grade them. Write spot_the_bug programs in Python`;
 
 const SIM_KINDS = new Set(['particles', 'graph', 'math', 'flow', 'geometry', 'fbd']);
@@ -115,7 +139,7 @@ export function buildClassPrompt(prompts, fields, requestId) {
     extras: prompts.extras[subject] ?? '',
     subject: fields.subjectName || SUBJECT_NAMES[subject],
   });
-  return body + simulationRequest(prompts, subject) + envelope(requestId, LESSON_RULES);
+  return `${body}\n\n${VISUALS_GUIDE}${simulationRequest(prompts, subject)}${envelope(requestId, LESSON_RULES)}`;
 }
 
 export function buildLessonPrompt(prompts, { goal, notes = '', level, subject = '', requestId }) {
@@ -136,7 +160,7 @@ export function parseLessonReply(raw, requestId) {
     category: optionalText(lesson.category, 80),
     difficulty: optionalText(lesson.difficulty, 40),
     summary: boundedText(lesson.summary, 1200, 'summary'),
-    markdownContent: boundedText(lesson.markdownContent, 25_000, 'lesson text'),
+    markdownContent: boundedText(lesson.markdownContent, LIMITS.lesson, 'lesson text'),
     cheatSheet: normalizeCheatSheet(lesson.cheatSheet),
     mermaid: normalizeMermaid(lesson.mermaid),
     quiz: normalizeQuiz(lesson.quiz),

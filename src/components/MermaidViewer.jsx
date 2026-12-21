@@ -20,6 +20,11 @@ function loadMermaid() {
           tertiaryColor: '#f1f0ea',
           fontFamily: '"IBM Plex Sans", "Segoe UI", sans-serif',
           fontSize: '15px',
+          // charts (xychart-beta, pie) otherwise derive near-white series from the pale node colour
+          xyChart: { plotColorPalette: '#2c5a78, #c9a24a, #0e4a37, #95561d, #5a4778, #9a2b2b' },
+          pie1: '#2c5a78', pie2: '#c9a24a', pie3: '#0e4a37', pie4: '#95561d', pie5: '#5a4778', pie6: '#9a2b2b',
+          pie7: '#7fb0d1', pie8: '#e0bb62', pie9: '#5aae8b', pie10: '#d39258', pie11: '#b4a2d6', pie12: '#e27f72',
+          pieSectionTextColor: '#ffffff',
         },
       });
       return mermaid;
@@ -51,7 +56,14 @@ export function sanitizeMermaid(src) {
   return text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
 }
 
-export default function MermaidViewer({ chart }) {
+/** The diagram's node labels ("A[Incident] --> B[Evanescent]" -> "Incident, Evanescent"), for the walkthrough writer. */
+export function diagramLabels(src) {
+  const labels = [...String(src).matchAll(/[[({]+"?([^\])}"\n]{1,60})"?[\])}]+/g)].map((m) => m[1].trim()).filter(Boolean);
+  return (labels.length ? labels.join(', ') : String(src)).slice(0, 160);
+}
+
+/** `fallback` replaces a diagram Mermaid can't draw (default: nothing); `bare` drops the framed figure around it. */
+export default function MermaidViewer({ chart, fallback = null, label = 'Concept diagram', bare = false }) {
   const ref = useRef(null);
   const [state, setState] = useState('loading'); // loading | ok | skipped
 
@@ -87,9 +99,10 @@ export default function MermaidViewer({ chart }) {
     return () => { cancelled = true; };
   }, [chart]);
 
-  if (!chart || state === 'skipped') return null; // a broken diagram is left out, not shown as an error
+  if (!chart || state === 'skipped') return fallback; // a broken diagram is left out, not shown as an error
+  if (bare) return <div ref={ref} role="img" aria-label={label} aria-busy={state === 'loading'} />;
   return (
-    <figure className="diagram" aria-label="Concept diagram" style={{ margin: 0 }}>
+    <figure className="diagram" aria-label={label} style={{ margin: 0 }}>
       <div ref={ref} />
     </figure>
   );

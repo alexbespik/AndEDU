@@ -1,16 +1,17 @@
 // Smaller requests made from inside a lesson: the Socratic tutor, "Explain my answer" and a simulation.
 // Each reuses the server's wording where it is static (TUTOR_RULES, the SimSpec guides) and the shared reply envelope.
-import { checkSimulation, envelope, fence, readEnvelope } from './lesson.js';
+import { VISUALS_BRIEF, checkSimulation, envelope, fence, promptMarkdown, readEnvelope } from './lesson.js';
 
 function lessonText(topic) {
   const cheat = (topic.cheatSheet || []).map((c) => `${c.label}: ${c.formula}`).join('; ');
-  return `${topic.title}\n${topic.summary || ''}\n${cheat ? `Key formulas: ${cheat}\n` : ''}\n${topic.markdownContent}`;
+  return `${topic.title}\n${topic.summary || ''}\n${cheat ? `Key formulas: ${cheat}\n` : ''}\n${promptMarkdown(topic.markdownContent)}`;
 }
 
+// room for one diagram or drawing next to the words
 function replyText(raw, requestId, key) {
   const value = readEnvelope(raw, requestId)[key];
   if (typeof value !== 'string' || !value.trim()) throw new Error('The model did not return a complete reply in the expected format.');
-  return value.trim().slice(0, 6000);
+  return value.trim().slice(0, 20_000);
 }
 
 /** server.LESSON_TUTOR_PROMPT with the conversation so far; the answer comes back as Markdown. */
@@ -29,6 +30,7 @@ export function buildTutorPrompt(prompts, { topic, history, message, focus, styl
     + `${prompts.tutorRules}\n${prompts.notice}\n\nThe lesson:\n${fence('LESSON', lessonText(topic), 12_000)}\n${focusText}`
     + (Object.hasOwn(prompts.styles, style ?? '') ? prompts.styles[style] : '')
     + `\n\nThe conversation so far:\n${fence('CONVERSATION', turns || '(none yet)', 20_000)}`
+    + `\n\n${VISUALS_BRIEF} A visual does not count toward the word limit.`
     + `\n\nThe student now says:\n${fence('MESSAGE', message || "I'm ready. Where should I start?", 2000)}`
     + envelope(requestId, '{"reply": "your next tutor message in Markdown"}');
 }
@@ -39,7 +41,7 @@ export const parseTutorReply = (raw, requestId) => replyText(raw, requestId, 're
 export function buildExplainPrompt(prompts, { question, studentAnswer, correctAnswer, context, lang }, requestId) {
   return 'A student has just answered a practice item and the app has already shown them whether they were right.\n'
     + 'Explain in at most 120 words why the correct answer is right and, if theirs differs, the specific mistake in their answer. '
-    + 'End with one short rule they can reuse. Use LaTeX inside $...$ for math.\n'
+    + `End with one short rule they can reuse. Use LaTeX inside $...$ for math. ${VISUALS_BRIEF}\n`
     + `${prompts.notice}\n\n${fence('ITEM', `Question: ${question}\nTheir answer: ${studentAnswer || '(none)'}\nCorrect answer: ${correctAnswer}`
       + `${context ? `\nContext: ${context}` : ''}${lang ? `\nLanguage: ${lang}` : ''}`, 4000)}`
     + envelope(requestId, '{"explanation": "the explanation in Markdown"}');

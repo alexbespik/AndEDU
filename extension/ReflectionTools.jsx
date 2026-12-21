@@ -22,6 +22,24 @@ export function Psychology() {
   );
 }
 
+const TOOLS = { psychology: ['Psychology', Psychology], moral: ['Moral perspectives', MoralPerspectives] };
+
+/** The app's offline reflective units: never scored, ranked or paid XP. */
+export default function ReflectionTools() {
+  const [tool, setTool] = useState('psychology');
+  const Body = TOOLS[tool][1];
+  return (
+    <div className="stack">
+      <div className="tabs" role="tablist" aria-label="Study tools">
+        {Object.entries(TOOLS).map(([id, [label]]) => (
+          <button key={id} type="button" role="tab" className="tab" aria-selected={tool === id} onClick={() => setTool(id)}>{label}</button>
+        ))}
+      </div>
+      <Body />
+    </div>
+  );
+}
+
 export function MoralPerspectives() {
   const [choice, setChoice] = useState(null);
   return choice ? (

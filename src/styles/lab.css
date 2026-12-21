@@ -552,6 +552,49 @@ code, kbd, pre, .num { font-family: var(--font-mono); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .diagram svg { filter: invert(0.88) hue-rotate(180deg); } }
 .diagram-error { color: var(--bad); font-family: var(--font-mono); font-size: 0.85rem; white-space: pre-wrap; }
 
+/* ---------- Figures in lesson text (```mermaid, ```svg) and callouts (> [!TIP]) ---------- */
+.rich-figure { margin: var(--space-4) 0; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.rich-figure-body { padding: var(--space-4); overflow-x: auto; display: flex; flex-direction: column; align-items: center; }
+.rich-figure-body > [role="img"] { width: 100%; display: flex; justify-content: center; }
+.rich-figure-body.is-source { align-items: stretch; padding: var(--space-3); }
+.rich-figure-source { margin: 0; max-height: 26rem; overflow: auto; font-size: 0.82rem; }
+.rich-drawing { display: block; height: auto; max-width: 100%; }
+.rich-figure-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4); border-top: 1px solid var(--rule); background: var(--sunk); }
+.rich-figure-title { font-size: 0.85rem; color: var(--muted); min-width: 0; }
+.rich-figure-bar .btn-row { gap: var(--space-1); }
+.rich-figure-body svg { max-width: 100%; height: auto; }
+/* the same dark-theme inversion as .diagram: drawings use dark ink on a light page */
+:root[data-theme="dark"] :is(.rich-drawing, .rich-figure-body svg, .figure-dialog-canvas svg, .figure-dialog-canvas img) { filter: invert(0.88) hue-rotate(180deg); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.rich-drawing, .rich-figure-body svg, .figure-dialog-canvas svg, .figure-dialog-canvas img) { filter: invert(0.88) hue-rotate(180deg); }
+}
+
+.figure-scrim { position: fixed; inset: 0; z-index: 120; background: var(--scrim); display: grid; place-items: center; padding: var(--space-4); }
+.figure-dialog { width: min(1400px, 100%); height: min(92vh, 100%); display: flex; flex-direction: column; background: var(--surface);
+  border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow-raised); overflow: hidden; }
+.figure-dialog:focus { outline: none; }
+.figure-dialog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.figure-dialog-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--rule); }
+.figure-dialog-title { font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.figure-dialog-body { flex: 1; overflow: auto; padding: var(--space-4); }
+.figure-dialog-canvas { margin: 0 auto; min-width: 0; }
+.figure-dialog-canvas :is(svg, img) { display: block; width: 100% !important; max-width: none !important; height: auto !important; }
+
+.prose .callout { margin: var(--space-4) 0; padding: var(--space-3) var(--space-4); border-left: 4px solid var(--info); border-radius: var(--radius-sm);
+  background: var(--info-tint); color: var(--ink); }
+.prose .callout > :last-child { margin-bottom: 0; }
+.prose .callout .callout-title { font-weight: 600; margin-bottom: var(--space-1); color: var(--info); }
+.prose .callout-tip { border-color: var(--ok); background: var(--ok-tint); }
+.prose .callout-tip .callout-title { color: var(--ok); }
+.prose .callout-important { border-color: var(--plum); background: var(--sunk); }
+.prose .callout-important .callout-title { color: var(--plum); }
+.prose .callout-warning { border-color: var(--gold); background: var(--gold-tint); }
+.prose .callout-warning .callout-title { color: var(--gold-text); }
+.prose .callout-caution { border-color: var(--bad); background: var(--bad-tint); }
+.prose .callout-caution .callout-title { color: var(--bad); }
+
 /* ---------- Quiz & practice ---------- */
 .question { font-size: 1.12rem; font-weight: 600; }
 .choices { display: flex; flex-direction: column; gap: var(--space-2); }

@@ -19,7 +19,7 @@ import { LIMITS, SUBJECTS, buildLessonPrompt, parseLessonReply } from './lesson.
 import { CLASS_COUNTS, buildCourseClassPrompt, buildCoursePlanPrompt, parseCoursePlan, recordClassScore } from './course.js';
 import { KEYS, PREFIX, get, getLibrary, remove, scheduleReview, set } from './store.js';
 
-const Psychology = React.lazy(() => import('./ReflectionTools.jsx').then(({ Psychology }) => ({ default: Psychology })));
+const ReflectionTools = React.lazy(() => import('./ReflectionTools.jsx'));
 const debuggerEdition = chrome.runtime.getManifest().permissions.includes('debugger');
 const COMPANY = { ChatGPT: 'OpenAI', Gemini: 'Google', Claude: 'Anthropic' };
 const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -423,7 +423,7 @@ export default function Studio({ provider, onShowChat }) {
   const course = view.kind === 'course' ? courses.get(view.id) : undefined;
   if (view.kind === 'tools') {
     page = <ErrorBoundary name="study tools"><React.Suspense fallback={<p role="status">Loading study tools…</p>}>
-      <Psychology />
+      <ReflectionTools />
     </React.Suspense></ErrorBoundary>;
   } else if (view.kind === 'progress') {
     page = <Progress progress={progress} />;
@@ -494,7 +494,7 @@ export default function Studio({ provider, onShowChat }) {
               </button>
               <button type="button" className="btn btn-quiet studio-new" onClick={() => go({ kind: 'tools' })}
                 aria-current={view.kind === 'tools' ? 'page' : undefined}>
-                <Wrench size={16} aria-hidden="true" />Psychology
+                <Wrench size={16} aria-hidden="true" />Psychology and ethics
               </button>
               <button type="button" className="btn btn-quiet studio-new" onClick={() => go({ kind: 'progress' })}
                 aria-current={view.kind === 'progress' ? 'page' : undefined}>

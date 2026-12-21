@@ -4,10 +4,13 @@ import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import GeometrySim from '../simulations/GeometrySim';
+import RichFigure from './RichFigure';
 import explainAnchors from '../lib/explainAnchors';
+import remarkCallouts from '../lib/remarkCallouts';
 
 // Markdown + KaTeX, no raw HTML (react-markdown escapes it), shared by lessons, quizzes and chat.
-const REMARK = [remarkMath, remarkGfm];
+// ```mermaid and ```svg fences are drawn (RichFigure); "> [!TIP]" blockquotes become callouts.
+const REMARK = [remarkMath, remarkGfm, remarkCallouts];
 const KATEX_OPTIONS = {
   throwOnError: false,
   errorColor: '#f92672',
@@ -75,7 +78,26 @@ export function normalizeMath(text) {
   }).join('\n');
   return t.replace(/^[ \t]*\$\$([^\n$]+?)\$\$[ \t]*$/gm, '$$$$\n$1\n$$$$');
 }
-const displayMath = normalizeMath;
+// Diagram and drawing fences hold no math: the math repairs below would corrupt them (a "\n" or "k^" in a label).
+const RICH_FENCE = /^[ \t]*(`{3,}|~{3,})[ \t]*(?:mermaid|svg)\b[^\n]*\n[\s\S]*?\n[ \t]*\1[ \t]*$/gim;
+function displayMath(text) {
+  const kept = [];
+  const masked = String(text ?? '').replace(RICH_FENCE, (block) => `\u0000${kept.push(block) - 1}\u0000`);
+  return kept.length ? normalizeMath(masked).replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]) : normalizeMath(masked);
+}
+
+const RICH_LANGS = { 'language-mermaid': 'mermaid', 'language-svg': 'svg' };
+/** A fenced ```mermaid or ```svg block as a figure; anything else stays code. */
+function richCode({ node: _node, className, children, ...props }) {
+  const kind = RICH_LANGS[className];
+  if (kind) return <RichFigure kind={kind} source={String(children ?? '').replace(/\n$/, '')} />;
+  return <code className={className} {...props}>{children}</code>;
+}
+const GEOMETRY_LANGS = new Set(['language-geometry', 'language-fbd']);
+// a figure or geometry scene replaces its <pre> instead of sitting inside one; `child` is still the unrendered <code>
+// element here, so only its language class tells what it will become
+const isFigure = (child) => React.isValidElement(child) && Object.hasOwn(RICH_LANGS, child.props?.className ?? '');
+const isGeometry = (child) => React.isValidElement(child) && GEOMETRY_LANGS.has(child.props?.className);
 
 // Markdown + KaTeX parsing is the most expensive thing on most pages: memoized, so a re-render with the same
 // text (a background topics refresh, a timer tick) costs nothing.
@@ -83,9 +105,8 @@ const displayMath = normalizeMath;
 const localSrc = (src) => typeof src === 'string' && ((src.startsWith('/') && !src.startsWith('//')) || src.startsWith('data:image/'));
 const COMPONENTS = {
   img: ({ src, alt }) => (localSrc(src) ? <img src={src} alt={alt || ''} /> : null),
-  code: ({ node, inline, className, children, ...props }) => {
-    const isGeometry = className === 'language-geometry' || className === 'language-fbd';
-    if (!inline && isGeometry) {
+  code: ({ node, className, children, ...props }) => {
+    if (GEOMETRY_LANGS.has(className)) {
       const raw = String(children ?? '').replace(/\n$/, '');
       try {
         const spec = JSON.parse(raw);
@@ -99,20 +120,24 @@ const COMPONENTS = {
         );
       }
     }
-    return <code className={className} {...props}>{children}</code>;
+    return richCode({ node, className, children, ...props });
   },
-  pre: ({ children, ...props }) => {
+  pre: ({ node: _node, children, ...props }) => {
     const child = Array.isArray(children) ? children[0] : children;
-    if (React.isValidElement(child) && (child.type === GeometrySim || child.props?.className?.includes('geometry-sim-error'))) {
-      return children;
-    }
+    if (isFigure(child) || isGeometry(child)) return children;
     return <pre {...props}>{children}</pre>;
   },
 };
 
 const INLINE_COMPONENTS = { ...COMPONENTS, p: ({ children: c }) => <>{c}</> };
 
-const TEXT_ONLY = { a: ({ children }) => <span>{children}</span>, img: () => null };
+// Diagrams and drawings make no requests (Mermaid in strict mode; SVG as a data: image), so text-only pages keep them.
+const TEXT_ONLY = {
+  a: ({ children }) => <span>{children}</span>,
+  img: () => null,
+  code: richCode,
+  pre: ({ node: _node, children, ...props }) => (isFigure(Array.isArray(children) ? children[0] : children) ? children : <pre {...props}>{children}</pre>),
+};
 const INLINE_TEXT_ONLY = { ...TEXT_ONLY, p: INLINE_COMPONENTS.p };
 const TextOnlyContext = createContext(false);
 

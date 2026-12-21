@@ -1,13 +1,13 @@
 import { ANIMATIONS } from '../src/lib/explainFx.js';
 import { correctionsOf } from '../src/components/language/util.js';
-import { envelope, fence, readEnvelope } from './lesson.js';
+import { envelope, fence, promptMarkdown, readEnvelope } from './lesson.js';
 import { normalizeFlashcards, normalizePractice } from './topic.js';
 
 const text = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 
 // Deliberately include only lesson material, never quiz keys, private notes or earlier chat requests.
 function material(topic) {
-  return fence('LESSON', `${topic.title}\n${topic.difficulty || ''}\n${topic.summary}\n${topic.markdownContent}`, 14_000);
+  return fence('LESSON', `${topic.title}\n${topic.difficulty || ''}\n${topic.summary}\n${promptMarkdown(topic.markdownContent)}`, 14_000);
 }
 
 /** The app's language dialogues and historical persona interviews, one student-initiated turn at a time. */

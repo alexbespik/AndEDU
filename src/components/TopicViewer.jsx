@@ -4,7 +4,7 @@ import QuizEngine from './QuizEngine';
 import PracticeDeck from './PracticeDeck';
 import { FlashcardDeck, SpeedRound, TimelineView, ScoreStrip } from './Activities';
 import { reportXp, reportActivity } from '../lib/engage';
-import MermaidViewer from './MermaidViewer';
+import MermaidViewer, { diagramLabels } from './MermaidViewer';
 import Md, { MdInline } from './Md';
 import { api } from '../lib/api';
 import LessonTutor from './LessonTutor';
@@ -29,12 +29,6 @@ function SimulationTab({ topic, liveSimConfig }) {
   const sim = topic.simulation ? <SpecSim spec={topic.simulation} />
     : BUILTIN[topic.simulationType] ? BUILTIN[topic.simulationType](liveSimConfig) : null;
   return sim && <Suspense fallback={<LoadingPanel compact label="Loading the simulation…" />}>{sim}</Suspense>;
-}
-
-/** The diagram's node labels ("A[Incident] --> B[Evanescent]" -> "Incident, Evanescent"), for the walkthrough writer. */
-function diagramLabels(src) {
-  const labels = [...String(src).matchAll(/[[({]+"?([^\])}"\n]{1,60})"?[\])}]+/g)].map((m) => m[1].trim()).filter(Boolean);
-  return (labels.length ? labels.join(', ') : String(src)).slice(0, 160);
 }
 
 function LessonTab({ topic, explainAsk, onExplainUsed }) {
