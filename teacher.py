@@ -286,7 +286,8 @@ def build_router(*, rate_limit: Callable[[str], None], current_user: Callable[[]
         require_authored(course_id)
         classes = db.list_classes(course_id)
         by_topic = {k["topic_id"]: k["id"] for k in classes if k.get("topic_id")}
-        if len(by_topic) != len(classes) or Counter(body.topicIds) != Counter(by_topic):
+        # Counter(dict) would read the class ids as counts: count the topic ids themselves
+        if len(by_topic) != len(classes) or Counter(body.topicIds) != Counter(by_topic.keys()):
             raise HTTPException(status_code=422, detail="topicIds must list every lesson of the course exactly once.")
         db.set_class_order(course_id, [by_topic[t] for t in body.topicIds])
         resync_sources(course_id)
