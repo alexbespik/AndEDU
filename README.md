@@ -162,9 +162,9 @@ Download from the [v0.3.0 release](https://github.com/alexbespik/AndEDU/releases
 1. Unzip `SciEdu-Studio-0.3.0-<arch>.zip` and move **SciEdu Studio** to Applications.
 2. Open it once. When macOS says it cannot verify the developer, go to System Settings > Privacy & Security
    and choose **Open Anyway**.
-3. The computer's admin account (the first one made) can **Sign in with your AI account** instead of pasting a key:
-   Connect AI opens the tool's own browser sign-in (ChatGPT through Codex, Gemini through Antigravity, GitHub Copilot,
-   or Claude Code with a Console sign-in). Otherwise choose **Fast mode** or **Checked mode**, then your AI provider: Google Gemini, OpenAI (ChatGPT) or Anthropic
+3. Any account can **Sign in with your AI account** instead of pasting a key: Connect AI opens the tool's own browser
+   sign-in (ChatGPT through Codex, Gemini through Antigravity, GitHub Copilot, or Claude Code with a Console sign-in).
+   Each account chooses its own tool; a tool's sign-in belongs to the computer's user. Otherwise choose **Fast mode** or **Checked mode**, then your AI provider: Google Gemini, OpenAI (ChatGPT) or Anthropic
    (Claude). Fast mode skips the second AI check of quiz answers and web-search fact checks. A free Gemini key works
    for generation in Fast mode; the offline library works even without a key. Checked mode uses a paid key; it can
    take longer, and search depends on the provider's availability and quota. Get a key at
@@ -176,9 +176,9 @@ Download from the [v0.3.0 release](https://github.com/alexbespik/AndEDU/releases
 **Where things are.** Your data: `~/Library/Application Support/SciEdu Studio/` on macOS, `~/.config/SciEdu Studio/` on Linux (`content/` holds lessons and the
 database, `logs/backend.log` the server log, `secrets/` the encrypted key). Deleting that folder resets the app.
 The app's server listens only on `127.0.0.1` (a port from 38090-38190, kept between launches). **Connect AI** works in the
-desktop app for the computer's admin account (account menu > Connect AI): sign in to agy, Codex, Copilot or Claude Code
-(Console) with each tool's own browser sign-in, and use it without an API key; other accounts on the computer keep
-their own Gemini, OpenAI or Anthropic key. ElevenLabs audio and the MCP server are off in the desktop app. The IDE's code runner runs your code with your own
+desktop app for every account (account menu > Sign in with your AI account): sign in to agy, Codex, Copilot or Claude Code
+(Console) with each tool's own browser sign-in, and use it without an API key. Each account chooses its own tool or keeps
+its own Gemini, OpenAI or Anthropic key. ElevenLabs audio and the MCP server are off in the desktop app. The IDE's code runner runs your code with your own
 user permissions, as it does in the web version. The window's content security policy still allows `eval`, which the in-browser
 Python runner (Pyodide) needs.
 

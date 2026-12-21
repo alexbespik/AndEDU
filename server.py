@@ -8033,15 +8033,31 @@ def find_agy_bin() -> Optional[str]:
 
 # Connect AI (harness.py, docs/CONNECT_AI.md): which of the student's own AI tools answers the assistant and backs up
 # generation. Saved from the Connect AI dialog in content/harness.json; until then SCIEDU_HARNESS, or agy when AGY_CLI=1.
-# Never with accounts: a personal plan (Google, ChatGPT, GitHub) is for its owner's own supervised use.
+# Never with server accounts: a personal plan (Google, ChatGPT, GitHub) is for its owner's own supervised use. In the
+# desktop app every account chooses for itself ({"users": {id: tool}}); the tools' sign-ins belong to the computer's user.
 HARNESS_STATE = CONTENT_DIR / "harness.json"
+_harness_state_lock = threading.Lock()  # desktop accounts write their own choices into the one file
 HARNESS_DAILY_RUNS = int(os.environ.get("SCIEDU_HARNESS_DAILY_RUNS", "100"))
 HARNESS_TIMEOUT = 300
 _harness_runs = {"day": "", "used": 0}
 
+def _harness_user() -> Optional[str]:
+    """The desktop account a model call runs for: the signed-in one, or the owner of the job holding a key lease."""
+    lease = userkeys.ACTIVE_KEY.get()
+    return lease.user_id if lease else (CURRENT_USER.get() or {}).get("id")
+
 def harness_choice() -> Optional[str]:
     saved = load_json_file(HARNESS_STATE, None) if HARNESS_STATE.exists() else None
-    if isinstance(saved, dict) and "active" in saved:
+    saved = saved if isinstance(saved, dict) else {}
+    if local_mode():
+        uid = _harness_user()
+        users = saved.get("users") if isinstance(saved.get("users"), dict) else {}
+        if uid in users:
+            return users[uid] if users[uid] in harness.PROVIDERS else None
+        if not (uid and db.is_local_admin(uid, elect=False)):
+            return None
+        # the admin without a choice of its own: what was chosen before each account had one, else the environment
+    if "active" in saved:
         return saved["active"] if saved["active"] in harness.PROVIDERS else None
     env = os.environ.get("SCIEDU_HARNESS", "").strip().lower()
     if env in harness.PROVIDERS:
@@ -8049,10 +8065,9 @@ def harness_choice() -> Optional[str]:
     return "agy" if os.environ.get("AGY_CLI") == "1" else None
 
 def harness_active() -> Optional[str]:
-    """Off with server accounts. In the desktop app (accounts on this computer) only the admin account, the computer's
-    owner whose sign-ins the tools hold, uses it; other accounts on the computer never run on the owner's plan."""
+    """Off with server accounts. In the desktop app each account uses the tool it chose itself."""
     if local_mode():
-        return harness_choice() if is_admin() else None
+        return harness_choice()
     return None if scoped() else harness_choice()
 
 def harness_runs_left() -> int:
@@ -8594,11 +8609,10 @@ class HarnessActiveModel(BaseModel):
     id: Optional[str] = None
 
 def _harness_local_only():
-    """No accounts: open. Desktop accounts: the admin account only (the tools sign in as the computer's user).
-    Server accounts: 404."""
+    """No accounts and desktop accounts: open (each desktop account chooses its own tool). Server accounts: 404."""
     if local_mode():
-        if not is_admin():
-            raise HTTPException(status_code=403, detail="Only the admin account of this computer can connect AI tools.")
+        if not CURRENT_USER.get():
+            raise HTTPException(status_code=401, detail="Sign in to continue.")
         return
     if scoped():
         raise HTTPException(status_code=404, detail="Not found")
@@ -8618,6 +8632,13 @@ def put_harness_active(data: HarnessActiveModel):
     _harness_local_only()
     if data.id is not None and data.id not in harness.PROVIDERS:
         raise HTTPException(status_code=400, detail="Unknown tool.")
+    if local_mode():
+        with _harness_state_lock:
+            saved = load_json_file(HARNESS_STATE, None) if HARNESS_STATE.exists() else None
+            saved = saved if isinstance(saved, dict) else {}
+            users = saved.get("users") if isinstance(saved.get("users"), dict) else {}
+            save_json_file(HARNESS_STATE, {**saved, "users": {**users, CURRENT_USER.get()["id"]: data.id}})
+        return {"active": data.id}
     save_json_file(HARNESS_STATE, {"active": data.id})
     return {"active": data.id}
 

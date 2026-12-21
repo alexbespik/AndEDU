@@ -51,9 +51,9 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
   const connectBtn = useRef(null);
-  // The admin of this computer can sign in with an AI account instead of pasting a key (Connect AI: each tool's own
-  // browser sign-in, OAuth). Other accounts keep their own key: the tools sign in as the computer's user.
-  const canConnect = Boolean(account?.isAdmin);
+  // Every account on this computer can sign in with an AI account instead of pasting a key (Connect AI: each tool's
+  // own browser sign-in, OAuth). Each account chooses its own tool; the tools' sign-ins belong to the computer's user.
+  const canConnect = Boolean(account?.user);
   const hasKey = account?.keyState && account.keyState !== 'none';
   const canReuse = account?.keyState === 'ok' && !account.keyInvalid && (view === 'choose' || view === 'manage');
   const choose = (next) => { setMode(next); setKey(''); setError(''); setConfirmRemove(false); };
@@ -180,7 +180,8 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
                 <div className="desktop-key-connect">
                   <p><strong>Sign in with an AI account you already have.</strong> No key to paste: sign in through the
                     tool's own browser page (OAuth) with ChatGPT (Codex), Gemini (Antigravity), GitHub Copilot or Claude Code
-                    (Console).</p>
+                    (Console). The sign-in is kept for this computer's user, so other accounts here that choose the same
+                    tool use it too.</p>
                   <div className="desktop-key-actions">
                     <button type="button" ref={connectBtn} className="btn btn-sm btn-primary" disabled={saving} onClick={() => setConnectOpen(true)}>
                       <LogIn size={14} aria-hidden="true" /> Sign in with your AI account

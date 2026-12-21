@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_lab import LOCAL, server  # noqa: E402  (temporary data folder and the offline guard)
+from test_lab import LOCAL, server, db  # noqa: E402  (temporary data folder and the offline guard)
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -140,17 +140,33 @@ class Api(unittest.TestCase):
         self.assertFalse(server.harness_fallback_allowed())
         server.AUTH_REQUIRED = False
 
-    def test_desktop_accounts_admin_only(self):
-        server.save_json_file(server.HARNESS_STATE, {"active": "codex"})
-        with mock.patch.object(server, "local_mode", return_value=True), mock.patch.object(server, "scoped", return_value=True):
-            with mock.patch.object(server, "is_admin", return_value=True):
-                self.assertEqual(server.harness_active(), "codex")
-                server._harness_local_only()  # no exception
-            with mock.patch.object(server, "is_admin", return_value=False):
-                self.assertIsNone(server.harness_active())
+    def test_desktop_accounts_each_choose_their_own_tool(self):
+        admin = db.get_or_create_user(f"Harness admin {os.getpid()}")["id"]
+        other = db.get_or_create_user(f"Harness other {os.getpid()}")["id"]
+        server.save_json_file(server.HARNESS_STATE, {"active": "codex"})  # chosen before per-account choices: the admin's
+        as_user = lambda uid: server.CURRENT_USER.set(db.get_user(uid))  # noqa: E731
+        with mock.patch.object(server, "local_mode", return_value=True), mock.patch.object(server, "scoped", return_value=True), \
+             mock.patch.object(db, "is_local_admin", side_effect=lambda uid, elect=True: uid == admin):
+            token = server.CURRENT_USER.set(None)
+            try:
                 with self.assertRaises(server.HTTPException) as cm:
                     server._harness_local_only()
-                self.assertEqual(cm.exception.status_code, 403)
+                self.assertEqual(cm.exception.status_code, 401)
+                as_user(admin)
+                self.assertEqual(server.harness_active(), "codex")
+                as_user(other)
+                server._harness_local_only()  # any signed-in account may connect a tool
+                self.assertIsNone(server.harness_active())
+                self.assertEqual(server.put_harness_active(server.HarnessActiveModel(id="claude")), {"active": "claude"})
+                self.assertEqual(server.harness_active(), "claude")
+                as_user(admin)
+                self.assertEqual(server.harness_active(), "codex")  # one account's choice never changes another's
+                server.put_harness_active(server.HarnessActiveModel(id=None))
+                self.assertIsNone(server.harness_active())
+                as_user(other)
+                self.assertEqual(server.harness_active(), "claude")
+            finally:
+                server.CURRENT_USER.reset(token)
 
     def test_assistant_answers_through_the_chosen_tool(self):
         self.c.put("/api/harness/active", json={"id": "codex"})

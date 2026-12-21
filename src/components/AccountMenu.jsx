@@ -191,9 +191,9 @@ export default function AccountMenu({ user, online, onSignOut }) {
               <Users size={15} aria-hidden="true" /> Accounts on this computer…
             </button>
           )}
-          {((!local && authRequired === false) || (local && me?.isAdmin)) && (
+          {((!local && authRequired === false) || local) && (
             <button type="button" role="menuitem" className="account-item" onClick={() => { setOpen(false); setConnectOpen(true); }}>
-              <Plug size={15} aria-hidden="true" /> Connect AI (agy, Codex, Copilot)…
+              <Plug size={15} aria-hidden="true" /> Sign in with your AI account (Connect AI)…
             </button>
           )}
           <button type="button" role="menuitem" className="account-item" onClick={() => { setOpen(false); setPrivacyOpen(true); }}>
