@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -37,6 +37,12 @@ export default defineConfig(({ mode }) => {
         writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
       },
     }, {
+      // the outline maps of History > Map and map_pins practice (OutlineMap fetches /maps/<name>.svg)
+      name: 'andedu-maps',
+      writeBundle({ dir }) {
+        cpSync(path.resolve(here, '../public/maps'), path.join(dir, 'maps'), { recursive: true });
+      },
+    }, {
       name: 'andedu-lesson-prompt',
       resolveId: (id) => id === virtualId ? `\0${id}` : null,
       load(id) {
@@ -50,6 +56,8 @@ export default defineConfig(({ mode }) => {
     resolve: { alias: [
       { find: /^katex(?=\/|$)/, replacement: katexDir },
       { find: /^(?:\.\.\/)+lib\/engage(?:\.js)?$/, replacement: path.join(here, 'progress.js') },
+      // server calls from app components: answered through the chat where a chat can (apiShim.js)
+      { find: /^(?:\.\.\/)+lib\/api(?:\.js)?$/, replacement: path.join(here, 'apiShim.js') },
     ] },
     build: {
       target: 'chrome120',

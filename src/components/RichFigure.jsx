@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Code2, Copy, Maximize2, Minus, Plus, X } from 'lucide-react';
 import MermaidViewer from './MermaidViewer';
 import { prepareSvg } from '../lib/richSvg';
+import { safeMermaid } from '../lib/mermaidSafety';
 import { useModalFocus } from '../lib/useModalFocus';
 
 // A diagram (```mermaid) or drawing (```svg) inside lesson Markdown: drawn in place, with a full-screen view that
@@ -73,7 +74,8 @@ export default function RichFigure({ kind, source }) {
   const [copied, setCopied] = useState(false);
   const drawing = useMemo(() => (kind === 'svg' ? prepareSvg(source) : null), [kind, source]);
   const title = (kind === 'svg' ? drawing?.title : mermaidTitle(source)) || (kind === 'svg' ? 'Drawing' : 'Diagram');
-  const broken = failed || drawing?.error || '';
+  const refused = kind === 'mermaid' && !safeMermaid(source) ? 'This diagram uses links, HTML or settings, which are not drawn.' : '';
+  const broken = failed || drawing?.error || refused;
   const markFailed = useCallback(() => setFailed('Mermaid could not draw this diagram.'), []);
 
   useEffect(() => { setFailed(''); }, [source]);

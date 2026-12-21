@@ -12,6 +12,7 @@ import CommissarChip from '../src/components/CommissarChip.jsx';
 import { useCommissar } from '../src/lib/commissar.js';
 import { useCommissarEvents } from '../src/lib/useCommissarEvents.js';
 import VoicePacks from './VoicePacks.jsx';
+import { connectStudio } from './apiShim.js';
 import ChatRequest, { PageHead } from './ChatRequest.jsx';
 import TopicView from './TopicView.jsx';
 import CourseView from './CourseView.jsx';
@@ -19,7 +20,7 @@ import { LIMITS, SUBJECTS, buildLessonPrompt, parseLessonReply } from './lesson.
 import { CLASS_COUNTS, buildCourseClassPrompt, buildCoursePlanPrompt, parseCoursePlan, recordClassScore } from './course.js';
 import { KEYS, PREFIX, get, getLibrary, remove, scheduleReview, set } from './store.js';
 
-const ReflectionTools = React.lazy(() => import('./ReflectionTools.jsx'));
+const StudyDesks = React.lazy(() => import('./StudyDesks.jsx'));
 const debuggerEdition = chrome.runtime.getManifest().permissions.includes('debugger');
 const COMPANY = { ChatGPT: 'OpenAI', Gemini: 'Google', Claude: 'Anthropic' };
 const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -308,6 +309,26 @@ export default function Studio({ provider, onShowChat }) {
     main.current?.scrollTo({ top: 0 });
   }), []);
 
+  // The app's components in Study desks and lessons reach the "server" through apiShim.js: lend it this studio.
+  const latestLessons = useRef(lessons);
+  latestLessons.current = lessons;
+  const { saveLesson } = library;
+  useEffect(() => connectStudio({
+    ask,
+    topic: (id) => latestLessons.current.get(id)?.lesson ?? null,
+    async install(list) {
+      const created = [], skipped = [];
+      const now = Date.now();
+      for (const [i, lesson] of list.entries()) {
+        if (latestLessons.current.has(lesson.id)) { skipped.push(lesson.id); continue; }
+        await saveLesson(lesson, { savedAt: now - i });  // newest first in the library: unit 1 on top
+        created.push(lesson.id);
+      }
+      return { created, skipped };
+    },
+  }), [ask, saveLesson]);
+  const records = useMemo(() => [...lessons.values()], [lessons]);
+
   function finishTask(result) {
     task.resolve(result);
     setTask(null);
@@ -343,7 +364,7 @@ export default function Studio({ provider, onShowChat }) {
 
   async function jobDone(type, data, result) {
     if (type === 'lesson') {
-      await library.saveLesson(result);
+      await library.saveLesson({ ...result, workspace: data.subject || '' });
       go({ kind: 'lesson', id: result.id });
       return;
     }
@@ -356,7 +377,7 @@ export default function Studio({ provider, onShowChat }) {
       go({ kind: 'course', id: course.id });
       return;
     }
-    await library.saveLesson(result, { courseId: course.id, seq: data.seq });
+    await library.saveLesson({ ...result, workspace: course.workspace || '' }, { courseId: course.id, seq: data.seq });
     const latest = latestCourses.current.get(course.id);
     await library.saveCourse({ ...latest, classes: latest.classes.map((k) => (k.seq === data.seq ? { ...k, lessonId: result.id } : k)) });
     go({ kind: 'lesson', id: result.id });
@@ -422,8 +443,8 @@ export default function Studio({ provider, onShowChat }) {
   const record = view.kind === 'lesson' ? lessons.get(view.id) : undefined;
   const course = view.kind === 'course' ? courses.get(view.id) : undefined;
   if (view.kind === 'tools') {
-    page = <ErrorBoundary name="study tools"><React.Suspense fallback={<p role="status">Loading study tools…</p>}>
-      <ReflectionTools />
+    page = <ErrorBoundary name="study desks"><React.Suspense fallback={<p role="status">Loading the study desks…</p>}>
+      <StudyDesks records={records} courses={courses} onOpenLesson={(id) => go({ kind: 'lesson', id })} />
     </React.Suspense></ErrorBoundary>;
   } else if (view.kind === 'progress') {
     page = <Progress progress={progress} />;
@@ -494,7 +515,7 @@ export default function Studio({ provider, onShowChat }) {
               </button>
               <button type="button" className="btn btn-quiet studio-new" onClick={() => go({ kind: 'tools' })}
                 aria-current={view.kind === 'tools' ? 'page' : undefined}>
-                <Wrench size={16} aria-hidden="true" />Psychology and ethics
+                <Wrench size={16} aria-hidden="true" />Study desks
               </button>
               <button type="button" className="btn btn-quiet studio-new" onClick={() => go({ kind: 'progress' })}
                 aria-current={view.kind === 'progress' ? 'page' : undefined}>

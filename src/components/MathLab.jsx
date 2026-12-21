@@ -826,7 +826,7 @@ export function NotebookTab({ userId }) {
 
 const IDEAS = ['Derivatives with the chain rule', 'Solving quadratic equations', 'Definite integrals', 'Logarithm laws', 'Matrix multiplication', 'Probability with combinations'];
 
-function PracticeTab() {
+export function PracticeTab() {
   const [topic, setTopic] = useState('');
   const [level, setLevel] = useState('high school');
   const [set, setSet] = useState(null);

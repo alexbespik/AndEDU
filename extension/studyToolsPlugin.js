@@ -13,6 +13,7 @@ export default function studyTools() {
       this.addWatchFile(extractor);
       this.addWatchFile(fileURLToPath(new URL('../psychology.py', import.meta.url)));
       this.addWatchFile(fileURLToPath(new URL('../simspec.py', import.meta.url)));
+      this.addWatchFile(fileURLToPath(new URL('../language_de.py', import.meta.url)));
       const json = execFileSync('python3', [extractor], { encoding: 'utf8' });
       return `export default ${JSON.stringify(JSON.parse(json))}`;
     },

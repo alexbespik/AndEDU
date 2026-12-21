@@ -8,7 +8,8 @@ from string import Formatter
 from typing import cast
 
 ROOT = Path(__file__).resolve().parent.parent
-TEMPLATES = {"class": "CLASS_PROMPT", "diagnostic": "DIAGNOSTIC_PROMPT", "syllabus": "SYLLABUS_PROMPT"}
+TEMPLATES = {"class": "CLASS_PROMPT", "diagnostic": "DIAGNOSTIC_PROMPT", "syllabus": "SYLLABUS_PROMPT",
+             "mathPractice": "MATH_PRACTICE_PROMPT"}
 EXTRAS = ("math", "code", "lab", "history", "language")
 
 

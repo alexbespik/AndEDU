@@ -6,7 +6,7 @@
   "permissions": ["storage", "unlimitedStorage", "clipboardRead"],
   "background": { "service_worker": "background.js" },
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'none'; form-action 'none'; base-uri 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'none'; form-action 'none'; base-uri 'none'"
   },
   "content_scripts": [
     {

@@ -1,6 +1,7 @@
 import { ANIMATIONS } from '../src/lib/explainFx.js';
 import { correctionsOf } from '../src/components/language/util.js';
-import { envelope, fence, promptMarkdown, readEnvelope } from './lesson.js';
+import { compile } from '../src/lib/expr.js';
+import { envelope, fence, fill, promptMarkdown, readEnvelope } from './lesson.js';
 import { normalizeFlashcards, normalizePractice } from './topic.js';
 
 const text = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
@@ -45,6 +46,113 @@ export function parseRoleplayReply(raw, requestId, mode, message) {
     .map((c) => ({ said: text(c.said, 300), better: text(c.better, 300), why: text(c.why, 500) })) : [];
   const suggestions = Array.isArray(result.suggested_replies) ? result.suggested_replies.map((s) => text(s, 220)).filter(Boolean).slice(0, 3) : [];
   return { reply, translation, context, corrections, suggestions };
+}
+
+// ---- the app's server calls a chat can answer (apiShim.js) ----
+const STUB_TOPIC = { title: 'Conversation practice', difficulty: '', summary: '', markdownContent: '(no lesson)' };
+
+/** [{message, reply}] from a chat log: a reply with no student message before it is the partner's opening line. */
+function pairs(log, said, who) {
+  const out = [];
+  for (const m of Array.isArray(log) ? log : []) {
+    const text = String(m?.[said.key] ?? '');
+    if (m?.role === said.role) out.push({ message: text, reply: '' });
+    else if (who.includes(m?.role)) {
+      if (out.length && !out[out.length - 1].reply) out[out.length - 1].reply = text;
+      else out.push({ message: '', reply: text });
+    }
+  }
+  return out;
+}
+
+/**
+ * POST /api/tutor/lesson in persona mode (src/practice/history.jsx Roleplay: talk to a historical figure).
+ * {prompt, parse} for one chat request; parse answers {reply} as the server does.
+ */
+export function personaRequest(prompts, topic, body) {
+  if (body?.mode !== 'persona' || !text(body.persona, 120)) throw new Error('Only figure conversations go through the chat here.');
+  const message = text(body.message, 1500);
+  const scene = { mode: 'history', persona: text(body.persona, 120), era: text(body.era, 80) };
+  const turns = pairs(body.history, { role: 'user', key: 'content' }, ['assistant', 'model']);
+  return {
+    title: `Talk to ${scene.persona}`,
+    prompt: (requestId) => buildRoleplayPrompt(prompts, { topic: topic || STUB_TOPIC, scene, turns, message }, requestId),
+    parse: (raw, requestId) => {
+      const r = parseRoleplayReply(raw, requestId, 'history', message);
+      return { reply: r.context ? `${r.reply}\n\n*${r.context}*` : r.reply };
+    },
+  };
+}
+
+/** POST /api/language/roleplay (dialogue practice and LanguageRoleplay): the reply shape the app's components read. */
+export function dialogueRequest(prompts, topic, body, languageName = (code) => code) {
+  const lang = text(body?.lang || body?.target_lang, 12);
+  if (!lang) throw new Error('A conversation needs its language.');
+  const message = text(body.user_message ?? body.message, 1500);
+  const persona = text(body.persona, 80);
+  const scenario = [persona && `You are ${persona}.`, text(body.setting || body.scenario, 200), body.goal && `The student's goal: ${text(body.goal, 200)}`]
+    .filter(Boolean).join(' ');
+  const scene = { mode: 'language', language: languageName(lang) || lang, level: text(body.level, 10) || 'A2', scenario: scenario || 'An everyday conversation.' };
+  const turns = pairs(body.history, { role: 'user', key: 'text' }, ['model', 'assistant']);
+  return {
+    title: `Conversation in ${scene.language}`,
+    prompt: (requestId) => buildRoleplayPrompt(prompts, { topic: topic || STUB_TOPIC, scene, turns, message }, requestId),
+    parse: (raw, requestId) => {
+      const r = parseRoleplayReply(raw, requestId, 'language', message);
+      return { reply: r.reply, translation: r.translation, corrections: r.corrections, feedback: { tip: r.context }, suggestions: r.suggestions };
+    },
+  };
+}
+
+/** server.recheck_numeric: the "compute" expression, evaluated here, must match the stated answer within 0.5%. */
+export function recheckNumeric(item) {
+  try {
+    const value = compile(String(item.compute ?? ''))({});
+    const stated = Number(item.answer);
+    if (!Number.isFinite(value) || typeof item.answer === 'boolean' || !Number.isFinite(stated)) return null;
+    if (Math.abs(value - stated) > Math.max(1e-9, 0.005 * Math.abs(value))) return null;
+    return Math.abs(value) >= 1e-3 ? Math.round(value * 1e6) / 1e6 : Number(value.toPrecision(6));
+  } catch {
+    return null;
+  }
+}
+
+/** POST /api/math/practice (Math > Practice): server.MATH_PRACTICE_PROMPT; numeric answers are recomputed here. */
+export function mathPracticeRequest(prompts, body) {
+  const topic = text(body?.topic, 300);
+  if (topic.length < 3) throw new Error("Say what to practise, e.g. 'derivatives of products'.");
+  const count = Math.min(Math.max(Number.parseInt(body.count, 10) || 6, 3), 10);
+  return {
+    title: `Math practice: ${topic}`,
+    prompt: (requestId) => fill(prompts.templates.mathPractice, {
+      count: String(count), topic: fence('TOPIC', topic, 300), level: fence('LEVEL', text(body.level, 60) || 'high school', 60),
+      data_notice: prompts.notice,
+    }) + envelope(requestId, '{"title": "...", "practice": [...]}'),
+    parse: (raw, requestId) => {
+      const data = readEnvelope(raw, requestId);
+      const items = Array.isArray(data.practice) ? data.practice.filter((p) => p && typeof p === 'object') : [];
+      let dropped = 0;
+      const checked = items.flatMap((p) => {
+        if (p.type !== 'numeric') return [p];
+        const answer = recheckNumeric(p);
+        if (answer === null) dropped += 1;
+        return answer === null ? [] : [{ ...p, answer }];
+      });
+      const clean = normalizePractice(checked);
+      if (!clean.length) throw new Error('No problems passed the answer check. Try again or rephrase the topic.');
+      return { title: text(data.title, 120) || topic, items: clean, dropped };
+    },
+  };
+}
+
+/** The built-in German units (language_de.unit_topics via extract_tools.py) as studio lessons, practice checked here. */
+export function germanLessons(units) {
+  return (Array.isArray(units) ? units : []).map((u) => ({
+    id: u.id, title: u.title, category: u.category || 'Languages · German', difficulty: u.difficulty || '', summary: u.summary || '',
+    markdownContent: u.markdownContent, lang: u.lang, workspace: 'language', source: u.source,
+    cheatSheet: [], mermaid: '', quiz: [], timeline: [], simulation: null,
+    practice: normalizePractice(u.practice), flashcards: normalizeFlashcards(u.flashcards),
+  }));
 }
 
 /** Like explain.py: the writer can point only at existing, locally numbered lesson blocks. */

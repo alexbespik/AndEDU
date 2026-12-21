@@ -16,7 +16,14 @@ study in your browser.
   and copies what the chat wrote. The tutor and **Explain my answer** may add one picture too.
 - **Practice**: 20 types the browser grades by itself, including fill in the blank, numeric, order steps, match pairs,
   cloze, sort, odd one out, spot the bug, categorize, cause and effect, source analysis, translation, word bank,
-  listening and conjugation.
+  listening and conjugation, plus map games on outline maps and conversations with a historical figure or a partner
+  in another language (each turn goes through the chat).
+- **Study desks**: the &.edu app's workspaces over the lessons in this browser. Math (graphing, a LaTeX notebook,
+  practice whose numeric answers are recomputed before you see them, the simulation kit), History (map, primary
+  sources, figures to talk to, daily games, crisis simulator, timeline), Languages (learning path, sessions, roleplay,
+  stories, alphabets, dialogues, conjugation, grammar tips, word list, pronunciation, and the built-in German A1–A2
+  course, installed with one click), Philosophy and ethics (thought experiments, informal fallacies, moral
+  perspectives) and Psychology.
 
 Everything you make stays in this browser profile.
 
@@ -95,9 +102,10 @@ and review being due. No pack ships with the extension, and there is no browser 
 
 ## What needs the full &.edu app
 
-Running Python, checking drawings, ElevenLabs narration (the browser voice reads lessons instead), roleplay chats,
-labelled diagrams, map pins, XP, streaks and badges, and the second model that re-checks every answer key. If you have
-an API key, the [&.edu app](../README.md) does all of this.
+Running Python (the IDE and code exercises), checking drawings, ElevenLabs narration (the browser voice reads lessons
+instead), labelled diagrams, the logic workbench and argument analyzer, philosopher dialogues, kit tools, the course
+advisor, campus events, and the second model that re-checks every answer key. With a Gemini, OpenAI or Anthropic API
+key, the [&.edu app](../README.md) does all of this.
 
 ## Privacy
 
@@ -105,8 +113,8 @@ an API key, the [&.edu app](../README.md) does all of this.
   material.
 - Lessons, courses, quiz answers, review dates and imported voice packs are stored with `chrome.storage.local` in this
   browser profile. The Commissar switch, voice and mute setting are in the studio's `localStorage`.
-- The extension makes no network requests of its own (`connect-src 'none'`), never reads sign-in data, and never runs
-  code the model writes.
+- The extension makes no network requests of its own (`connect-src 'self'`: it reads only its own bundled files, such
+  as the outline maps), never reads sign-in data, and never runs code the model writes.
 
 ## Develop
 
@@ -128,9 +136,14 @@ Files:
 | `TopicView.jsx`, `CourseView.jsx` | a lesson with its tabs; a course with its classes |
 | `lesson.js`, `course.js`, `asks.js` | prompts and reply parsing for lessons, courses, tutor, explanations, simulations |
 | `topic.js` | the server's practice, flashcard and timeline checks, ported to JavaScript |
+| `lessonServices.js` | walkthrough, more practice, roleplay, math practice and German-course requests and replies |
+| `apiShim.js` | stands in for `src/lib/api.js`: the app components' server calls go through the chat or bundled data |
+| `StudyDesks.jsx` | the app's Math, History, Languages, Philosophy and Psychology workspaces over local lessons |
+| `progress.js`, `Progress.jsx` | XP, daily goal, streaks and badges kept in this browser (stands in for `src/lib/engage.js`) |
 | `store.js` | storage keys and the review schedule |
 | `voicePacks.js`, `VoicePacks.jsx` | Commissar voice packs: folder checks (as `voice_packs.py`), storage, the import page |
 | `extract_prompt.py` | copies the app's prompts from `server.py` and `simspec.py` at build time |
+| `extract_tools.py` | copies the offline content (psychology units, moral dilemmas, the German course) at build time |
 
 The studio imports the app's components from `../src` (quiz, practice, activities, Markdown, simulations, styles).
 Plans for a separate repository: [docs/SPLIT_PLAN.md](docs/SPLIT_PLAN.md).

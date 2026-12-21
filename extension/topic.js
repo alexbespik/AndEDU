@@ -1,7 +1,11 @@
 // The server's topic normalizers (normalize_practice, normalize_flashcards, normalize_timeline and the
 // practice_general / practice_history / practice_language_extra modules), ported for the practice types the
-// browser grades by itself. A malformed item is dropped, never repaired. Types that need the server (draw, code,
-// roleplay, dialogue, speak, kit types) or offline assets (label_diagram, map_pins) are not accepted here.
+// browser grades by itself, plus the conversations a chat can hold (roleplay, dialogue: apiShim.js) and map games on
+// the bundled outline maps. A malformed item is dropped, never repaired. Types that need the server (draw, code,
+// speak, kit types) or other offline assets (label_diagram) are not accepted here.
+
+import { safeMermaid } from '../src/lib/mermaidSafety.js';
+import { MAP_NAMES } from '../src/components/history/historyUtil.js';
 
 const LANG_RE = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/;
 const WORD_RE = /[\p{L}\p{N}_'’]+/gu;
@@ -221,6 +225,29 @@ const PRACTICE = {
     if (!questions.length) return null;
     return { ...base, title: text(p.title, 120), lang: code, lines, questions: questions.slice(0, 8).sort((a, b) => a.after - b.after) };
   },
+  // practice_history._np_map_pins: labels dragged onto an outline map (public/maps, copied into the extension)
+  map_pins(p, base) {
+    if (!MAP_NAMES.includes(p.map) || !Array.isArray(p.pins) || p.pins.length < 1 || p.pins.length > 10) return null;
+    const pins = [];
+    for (const pin of p.pins) {
+      if (!pin || typeof pin !== 'object') return null;
+      const [label, x, y] = [text(pin.label, 80), looseNumber(pin.x), looseNumber(pin.y)];
+      if (!label || x === null || y === null || x < 0 || x > 1 || y < 0 || y > 1) return null;
+      const tol = looseNumber(pin.tolerance);
+      pins.push({ label, x: Math.round(x * 1e4) / 1e4, y: Math.round(y * 1e4) / 1e4, tolerance: tol === null ? 0.06 : Math.min(0.3, Math.max(0.01, tol)) });
+    }
+    return unique(pins.map((pin) => pin.label)) ? { ...base, map: p.map, pins } : null;
+  },
+  // practice_history._np_roleplay: talk to a historical figure; each turn is one chat request (apiShim.js)
+  roleplay(p, base) {
+    const [persona, goal] = [text(p.persona, 120), text(p.goal, 300)];
+    return persona && goal ? { ...base, persona, era: text(p.era, 80), goal, opening: text(p.opening, 500) } : null;
+  },
+  // practice_language_extra._np_dialogue: a conversation partner in the target language, through the chat as well
+  dialogue(p, base) {
+    const [persona, setting, goal, code] = [text(p.persona, 80), text(p.setting, 200), text(p.goal, 200), lang(p.lang)];
+    return persona && setting && goal && code ? { ...base, persona, setting, goal, lang: code, level: text(p.level, 10) || 'A2' } : null;
+  },
   conjugate(p, base) {
     const [verb, tense, code] = [text(p.verb, 60), text(p.tense, 60), lang(p.lang)];
     if (!verb || !tense || !code || !Array.isArray(p.forms)) return null;
@@ -293,12 +320,8 @@ export function normalizeCheatSheet(items) {
     .map((c) => ({ label: text(c.label || c.name, 120), formula: text(c.formula, 400) })).slice(0, 16);
 }
 
-/** A concept-map source for MermaidViewer (securityLevel strict). Interaction, links, config directives and every
- * HTML tag but a line break are refused outright: mermaid's label sanitizer keeps media and form tags, which could
- * load or post to another site from the studio. */
+/** A concept-map source for MermaidViewer, or '' (src/lib/mermaidSafety.js says why). */
 export function normalizeMermaid(value) {
   const src = typeof value === 'string' ? value.trim() : '';
-  if (!src || src.length > 4000 || /\bon\w*\s*=|href|\bclick\b|javascript:|%%\s*\{|^---/im.test(src)) return '';
-  if (/<\/?[a-z!?]/i.test(src.replace(/<br\s*\/?>/gi, ''))) return '';
-  return src;
+  return src.length <= 4000 && safeMermaid(src) ? src : '';
 }

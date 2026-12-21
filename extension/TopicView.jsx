@@ -232,7 +232,7 @@ export default function TopicView({ record, provider, ask, onSaveTopic, onRetryS
   const tabs = [
     { id: 'theory', label: 'Lesson', icon: BookOpen },
     { id: 'simulation', label: 'Simulation', icon: Compass },
-    { id: 'quiz', label: 'Quiz', icon: Award, count: topic.quiz.length },
+    ...(topic.quiz.length ? [{ id: 'quiz', label: 'Quiz', icon: Award, count: topic.quiz.length }] : []),
     { id: 'practice', label: 'Practice', icon: Puzzle, count: topic.practice?.length },
     { id: 'cards', label: 'Flashcards', icon: Layers, count: topic.flashcards?.length },
     ...(topic.quiz.length >= 3 ? [{ id: 'speed', label: 'Speed round', icon: Zap }] : []),
