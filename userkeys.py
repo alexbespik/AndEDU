@@ -30,6 +30,8 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+import model_providers
+
 SCRYPT_N = 2 ** 17      # tests lower it; stored hashes carry their own n, r, p
 SCRYPT_R, SCRYPT_P = 8, 1
 SCRYPT_MAXMEM = 2 ** 28  # n=2^17, r=8 needs 128 MiB; hashlib's default cap is 32 MiB
@@ -167,7 +169,11 @@ def classify_key_response(status: int, body: Any) -> str:
 
 
 def check_key(key: str) -> str:
-    """Asks Google whether this key works (one list-models request, 8 s). Nothing about the key is logged."""
+    """Asks Google (or OpenAI / Anthropic, for their keys) whether this key works (one list-models request, 8 s).
+    Nothing about the key is logged."""
+    provider = model_providers.provider_for_key(key)
+    if provider != "gemini":
+        return model_providers.check_key(provider, key)
     try:
         r = httpx.get(KEY_CHECK_URL, headers={"x-goog-api-key": key}, timeout=8.0)
     except Exception:

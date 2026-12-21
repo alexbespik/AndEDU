@@ -43,6 +43,7 @@ import advisor_chat
 import advisor_classifier
 import sprint
 import userkeys
+import model_providers  # OpenAI and Anthropic keys behind call_gemini
 import harness  # Connect AI: the student's own AI command-line tools, personal computers only
 import wm_advising
 
@@ -103,7 +104,17 @@ def public_paths() -> set:
 
 if api_key and not local_mode():  # accounts on this computer never build or read the env key's client (ACCOUNTS.md trap 2)
     client = genai.Client(api_key=api_key, http_options=GEMINI_HTTP)
-userkeys.client_factory = lambda key: genai.Client(api_key=key, http_options=GEMINI_HTTP)
+
+
+def client_for_key(key: str):
+    """The model client for an API key: Gemini, or an OpenAI / Anthropic key (told apart by its prefix)."""
+    provider = model_providers.provider_for_key(key)
+    if provider == "gemini":
+        return genai.Client(api_key=key, http_options=GEMINI_HTTP)
+    return model_providers.ProviderClient(provider, key)
+
+
+userkeys.client_factory = client_for_key
 
 PRIVACY_VERSION = "2026-11-07"  # the privacy notice's version; a sign-in reports whether the user accepted this one
 CURRENT_USER: "contextvars.ContextVar[Optional[Dict[str, Any]]]" = contextvars.ContextVar("current_user", default=None)
@@ -453,6 +464,13 @@ class _EnvKeyHandle:
     @property
     def client(self):
         global client
+        provider = model_providers.env_provider()
+        if provider != "gemini":  # SCIEDU_PROVIDER, or the only key in .env, is OpenAI's or Anthropic's
+            key = model_providers.env_key(provider)
+            cached = _ENV_PROVIDER_CLIENTS.get(provider)
+            if cached is None or cached[0] != key:
+                cached = _ENV_PROVIDER_CLIENTS[provider] = (key, model_providers.ProviderClient(provider, key))
+            return cached[1]
         if client is None:
             key = os.environ.get("api_KEY", os.environ.get("GEMINI_API_KEY"))
             if key:
@@ -460,6 +478,9 @@ class _EnvKeyHandle:
             else:
                 raise RuntimeError("Gemini API key is not configured in .env")
         return client
+
+
+_ENV_PROVIDER_CLIENTS: Dict[str, Tuple[str, Any]] = {}  # provider -> (key, client) of the .env key
 
 
 ENV_KEY, _ENV_STATE = _EnvKeyHandle(), _EnvKeyState()
@@ -475,7 +496,7 @@ def _key_handle():
     return h, userkeys.key_state(h.key_id)
 
 
-def _key_rejected(e: Exception, h=ENV_KEY, state=None):
+def _key_rejected(e: Exception, h=ENV_KEY, state=None, provider: str = "gemini"):
     """Every model would fail the same way, so stop here instead of spending a call per fallback model."""
     state = _ENV_STATE if state is None else state
     if not state["invalid"]:
@@ -485,6 +506,9 @@ def _key_rejected(e: Exception, h=ENV_KEY, state=None):
         elif not AUTH_REQUIRED:
             emit_event("GEMINI_KEY_INVALID", {})  # the desktop app asks for a new key
     state["invalid"] = True
+    if provider != "gemini":
+        raise KeyRejected(f"{model_providers.SHORT[provider]} rejected the {model_providers.SHORT[provider]} API key. "
+                          "Add a working key and try again.") from e
     raise KeyRejected("Google rejected the Gemini API key. Add a working key and try again.") from e
 
 
@@ -498,6 +522,8 @@ def call_gemini(contents, role: Optional[str] = None, track_cooldown: bool = Tru
     Cooldowns, the grounding pause, the invalid flag and the budget belong to the key in use (_key_handle)."""
     h, state = _key_handle()
     cl = h.client
+    if isinstance(cl, model_providers.ProviderClient):
+        return _call_provider(cl, h, state, contents, role, track_cooldown, kwargs.get("config"))
 
     raw_config = kwargs.get("config")
     cfg, search_injected = _prepare_call_config(raw_config, allow_search=_answer_checks_enabled(), state=state)
@@ -593,6 +619,48 @@ def call_gemini(contents, role: Optional[str] = None, track_cooldown: bool = Tru
     raise RuntimeError("No candidate models succeeded.")
 
 _real_call_gemini = call_gemini
+
+
+def _call_provider(cl, h, state, contents, role: Optional[str], track_cooldown: bool, raw_config):
+    """call_gemini for an OpenAI or Anthropic key: the same fallback order, cooldowns, budget and invalid-key flag.
+    Web search only where a call asks for Google Search itself (the grounded checks), never added to every call:
+    each search is billed on top of the tokens."""
+    search = (model_providers.wants_search(raw_config) and _answer_checks_enabled()
+              and time.time() >= state["grounding_paused_until"])
+    cooldown = state["cooldown"]
+    candidates = model_providers.models_for(cl.provider, role)
+    now = time.time()
+    ready = [m for m in candidates if cooldown.get(m, 0) <= now] or candidates
+    last_err: Optional[Exception] = None
+    for model_id in ready:
+        spend_model_call(state)
+        try:
+            return _key_ok(cl.generate(model_id, contents, raw_config, search=search), state)
+        except model_providers.ProviderError as e:
+            err = e
+            if err.code == 401:
+                _key_rejected(err, h, state, cl.provider)
+            if search and err.code in (400, 429):  # the search tool is refused or throttled: once more without it
+                state["grounding_paused_until"] = time.time() + 1800
+                search = False
+                spend_model_call(state)
+                try:
+                    return _key_ok(cl.generate(model_id, contents, raw_config, search=False), state)
+                except model_providers.ProviderError as retry_err:
+                    if retry_err.code == 401:
+                        _key_rejected(retry_err, h, state, cl.provider)
+                    err = retry_err
+            last_err = err
+            if err.code in (None, 404, 408, 409, 429, 500, 502, 503, 504, 529):
+                if track_cooldown and err.code is not None:
+                    wait = {429: err.retry_after or 60.0, 404: 24 * 3600.0}.get(err.code, 30.0)
+                    cooldown[model_id] = time.time() + min(wait, 6 * 3600)
+                print(f"[MODEL FALLBACK] {cl.provider} model {model_id} returned code {err.code or 'none'}, attempting fallback...")
+                continue
+            raise err
+    if last_err:
+        raise last_err
+    raise RuntimeError("No candidate models succeeded.")
 
 
 async def acall_gemini(contents, role: Optional[str] = None, **kwargs):
@@ -3821,7 +3889,7 @@ def start_job(kind: str, label: str, work, then=None) -> Dict[str, Any]:
     task.add_done_callback(_background_tasks.discard)
     return job
 
-NO_KEY_TEXT, KEY_LOCKED_TEXT = "Add your Gemini key in the account menu.", "Sign in again to continue."
+NO_KEY_TEXT, KEY_LOCKED_TEXT = "Add your Gemini, OpenAI or Anthropic API key in the account menu.", "Sign in again to continue."
 
 
 def friendly_ai_error(e: Exception) -> str:
@@ -3834,6 +3902,8 @@ def friendly_ai_error(e: Exception) -> str:
         return text
     if local_mode() and "rejected the Gemini API key" in text:  # not the .env advice below: the key is the account's
         return "Google rejected your Gemini key. Add a working key in the account menu."
+    if isinstance(e, KeyRejected) and "Gemini" not in text:  # an OpenAI or Anthropic key
+        return text.replace("Add a working key and try again.", "Add a working key in the account menu.") if local_mode() else text
     if "API key" in text or "not configured" in text:
         return "No Gemini API key: add api_KEY=... to SciEdu-Studio/.env and restart the backend."
     if "429" in text or "quota" in text.lower() or "RESOURCE_EXHAUSTED" in text:
@@ -5513,6 +5583,7 @@ def me():
         budget = state.get("budget") or {}
         used = budget.get("used", 0) if budget.get("day") == time.strftime("%Y-%m-%d") else 0
         out.update(hasPassword=bool(info.get("has_password")), keyState=key_state, keyInvalid=bool(state.get("invalid")),
+                   keyProvider=model_providers.provider_for_key(key) if key else None,
                    geminiMode=None if key_state == "none" and gemini_mode == "checked" else gemini_mode,
                    modelCallsLeft=max(0, DAILY_MODEL_CALLS - used) if key and DAILY_MODEL_CALLS > 0 else None,
                    autoLockMin=AUTO_LOCK_DEFAULT_MIN if minutes is None else minutes,
@@ -5675,7 +5746,8 @@ def put_my_gemini_key(body: GeminiKeyRequest):
             if body.mode == "checked":
                 saved_key = (userkeys.UNLOCKED.get(uid) or {}).get("key")
                 if not saved_key or userkeys.key_state(userkeys.key_id(saved_key))["invalid"]:
-                    raise HTTPException(status_code=422, detail="Add a working Gemini API key from a project with billing enabled.")
+                    raise HTTPException(status_code=422, detail="Add a working API key: Gemini from a project with billing "
+                                                                "enabled, or an OpenAI or Anthropic key.")
             db.set_gemini_mode(uid, body.mode)
             return {"status": "mode_saved", "mode": body.mode}
         rate_limit("key_check")
@@ -5710,6 +5782,11 @@ def _save_my_key(uid: str, key: str, *, gemini_mode: Optional[str] = None):
     if len(key) < 8 or any(ch.isspace() for ch in key):
         raise HTTPException(status_code=422, detail="Paste the whole key, without spaces.")
     verdict = userkeys.check_key(key)
+    provider = model_providers.provider_for_key(key)
+    if verdict == "invalid" and provider != "gemini":
+        name = model_providers.SHORT[provider]
+        raise HTTPException(status_code=400, detail=f"{name} rejected this key. Check that you copied all of it, "
+                                                    f"or create a new key in the {name} console.")
     if verdict == "invalid":
         raise HTTPException(status_code=400, detail="Google rejected this key. Check that you copied all of it, "
                                                     "or create a new key in Google AI Studio.")
@@ -5727,7 +5804,7 @@ def _save_my_key(uid: str, key: str, *, gemini_mode: Optional[str] = None):
     userkeys.revoke(uid)  # jobs on the old key finish within the grace; new calls use this one
     (entry or _unlock_entry(uid, kek))["key"] = key
     resume_for_user(uid)
-    return {"status": "saved", "verified": verdict == "ok", "keyState": "ok", "hint": key[-4:]}
+    return {"status": "saved", "verified": verdict == "ok", "keyState": "ok", "hint": key[-4:], "provider": provider}
 
 @app.delete("/api/me/legacy-key")
 def decline_legacy_key():
@@ -8533,7 +8610,8 @@ async def get_harness():
     agy_used = _agy_runs["used"] if _agy_runs["day"] == time.strftime("%Y-%m-%d") else 0
     return {"active": harness_choice(), "providers": providers, "runsLeftToday": harness_runs_left(),
             "agyRunsLeftToday": max(0, AGY_DAILY_RUNS - agy_used),
-            "geminiConfigured": bool(os.environ.get("api_KEY") or os.environ.get("GEMINI_API_KEY"))}
+            "geminiConfigured": bool(model_providers.env_key(model_providers.env_provider())),
+            "modelProvider": model_providers.NAMES[model_providers.env_provider()]}
 
 @app.put("/api/harness/active")
 def put_harness_active(data: HarnessActiveModel):
@@ -8560,7 +8638,9 @@ def get_status():
         "status": "online",
         "topic_count": len(list(TOPICS_DIR.glob("*.json"))),
         # accounts on this computer: each account's key state is in /api/auth/me (keyState, keyInvalid), not here
-        "gemini_configured": bool(os.environ.get("api_KEY") or os.environ.get("GEMINI_API_KEY")) and not local_mode(),
+        # any provider's key in .env (the name predates OpenAI and Anthropic keys); model_provider says whose
+        "gemini_configured": bool(model_providers.env_key(model_providers.env_provider())) and not local_mode(),
+        "model_provider": None if local_mode() else model_providers.env_provider(),
         "gemini_key_invalid": GEMINI_KEY_INVALID and not AUTH_REQUIRED and not local_mode(),  # the desktop app shows its key card again
         "agy_cli_enabled": agy_cli_allowed(),
         "harness_active": harness_active(),  # Connect AI: the tool the assistant uses (None = Gemini)

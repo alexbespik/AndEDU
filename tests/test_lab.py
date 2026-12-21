@@ -19,6 +19,8 @@ os.environ["SCIEDU_CONTENT_DIR"] = TMP.name
 os.environ.pop("SCIEDU_AUTH", None)
 os.environ["api_KEY"] = ""          # set before import: load_dotenv() does not override existing variables
 os.environ["GEMINI_API_KEY"] = ""
+for _k in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "SCIEDU_PROVIDER"):  # a local .env may name another provider
+    os.environ[_k] = ""
 os.environ["SCIEDU_ELEVENLABS"] = "0"  # a local .env may turn ElevenLabs on: tests must never spend real credits
 os.environ["SCIEDU_AGY_FALLBACK"] = "0"
 for _k in ("ELEVENLABS_API_KEY", "ELEVEN_LABS_API_KEY", "XI_API_KEY"):

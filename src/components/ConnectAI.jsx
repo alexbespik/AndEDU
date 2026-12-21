@@ -101,8 +101,8 @@ export default function ConnectAI({ open, onClose, returnFocus }) {
             <label className="connect-card" data-active={data.active === null}>
               <input type="radio" name="connect-active" checked={data.active === null} onChange={() => choose(null)} disabled={Boolean(busy)} />
               <div className="stack-sm">
-                <strong>Gemini API key only</strong>
-                <span className="hint">{data.geminiConfigured ? 'A Gemini key is set in .env.' : 'No Gemini key is set: generation needs a connected tool or a key.'}</span>
+                <strong>API key only</strong>
+                <span className="hint">{data.geminiConfigured ? `Key in .env: ${data.modelProvider}.` : 'No API key is set (Gemini, OpenAI or Anthropic): generation needs a connected tool or a key.'}</span>
               </div>
             </label>
             {data.providers.map((p) => {

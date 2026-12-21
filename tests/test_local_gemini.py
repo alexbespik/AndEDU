@@ -91,7 +91,7 @@ class PerKeyCalls(LocalGeminiBase):
     def test_no_unlocked_key_is_no_gemini_key(self):
         userkeys.forget(self.alice)
         self.assertIsInstance(self.call(self.alice), userkeys.NoGeminiKey)
-        self.assertEqual(server.friendly_ai_error(userkeys.NoGeminiKey()), "Add your Gemini key in the account menu.")
+        self.assertEqual(server.friendly_ai_error(userkeys.NoGeminiKey()), server.NO_KEY_TEXT)
         self.assertEqual(server.friendly_ai_error(userkeys.KeyLocked()), "Sign in again to continue.")
 
     def test_cooldown_and_grounding_pause_are_per_key(self):
@@ -229,7 +229,7 @@ class PerKeyCalls(LocalGeminiBase):
                 TestClient(server.app, base_url=LOCAL) as c:
             r = c.post("/api/tutor/lesson", json={"topicId": f"local-gemini-{self.tag}", "message": "hi", "mode": "brief"},
                        headers=self.alice_h)
-            self.assertEqual((r.status_code, r.json()), (409, {"detail": "Add your Gemini key in the account menu.",
+            self.assertEqual((r.status_code, r.json()), (409, {"detail": server.NO_KEY_TEXT,
                                                                "code": "gemini_key_missing"}))
             r = c.post("/api/tutor/lesson", json={"topicId": f"local-gemini-{self.tag}", "message": "hi", "mode": "brief"},
                        headers=self.bob_h)
@@ -337,7 +337,7 @@ class JobLeases(LocalGeminiBase):
 
     def test_deleting_the_key_mid_job_stops_it_at_the_next_call(self):
         job, = self.run_job(self.alice, meanwhile=server.delete_my_gemini_key)
-        self.assertEqual((job["status"], job["error"]), ("error", "Add your Gemini key in the account menu."))
+        self.assertEqual((job["status"], job["error"]), ("error", server.NO_KEY_TEXT))
         self.assertEqual(self.clients[f"alice-key-{self.tag}"].calls, [])
 
     def test_deleting_the_account_mid_job_stops_it_at_the_next_call(self):
@@ -356,7 +356,7 @@ class JobLeases(LocalGeminiBase):
     def test_job_without_a_key_fails_with_the_key_message(self):
         userkeys.forget(self.alice)
         job, = self.run_job(self.alice, lock_mid_job=False)
-        self.assertEqual((job["status"], job["error"]), ("error", "Add your Gemini key in the account menu."))
+        self.assertEqual((job["status"], job["error"]), ("error", server.NO_KEY_TEXT))
 
 
 class ResumeAtSignIn(LocalAccountsCase):

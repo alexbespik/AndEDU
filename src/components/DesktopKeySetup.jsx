@@ -8,14 +8,26 @@ const STORE = {
 };
 
 const TITLES = {
-  choose: 'Do you have a paid Gemini API key?',
-  missing: 'Add your Gemini API key',
-  rejected: 'Google rejected your Gemini API key',
-  locked: "Your Gemini key can't be opened here",
-  unreadable: "Your Gemini key couldn't be read",
-  manage: 'Gemini settings',
+  choose: 'Do you have a paid AI API key?',
+  missing: 'Add your AI API key',
+  rejected: 'Your AI provider rejected your API key',
+  locked: "Your API key can't be opened here",
+  unreadable: "Your API key couldn't be read",
+  manage: 'AI key settings',
   legacy: 'Use the key saved on this computer?',
 };
+
+// The backend tells the provider from the key itself (model_providers.provider_for_key): Anthropic "sk-ant-", OpenAI "sk-".
+const PROVIDERS = {
+  gemini: { name: 'Google Gemini', company: 'Google', url: 'https://aistudio.google.com/apikey', host: 'aistudio.google.com/apikey' },
+  openai: { name: 'OpenAI (ChatGPT)', company: 'OpenAI', url: 'https://platform.openai.com/api-keys', host: 'platform.openai.com/api-keys' },
+  anthropic: { name: 'Anthropic (Claude)', company: 'Anthropic', url: 'https://console.anthropic.com/settings/keys', host: 'console.anthropic.com/settings/keys' },
+};
+function providerForKey(key) {
+  const k = key.trim();
+  if (k.startsWith('sk-ant-')) return 'anthropic';
+  return k.startsWith('sk-') ? 'openai' : 'gemini';
+}
 
 // The old desktop app kept one key for the whole computer; the shell deletes that file once the backend has an answer.
 // Only right after an answer (adopt or decline): {ok: false} means the file stays, and the offer comes back.
@@ -28,7 +40,11 @@ function removeLegacyFile() {
 export default function DesktopKeySetup({ reason = 'missing', account, onClose, onDone }) {
   const [view, setView] = useState(reason);
   const [mode, setMode] = useState(() => reason === 'missing' ? account?.geminiMode ?? null : null);
+  const [provider, setProvider] = useState(account?.keyProvider || 'gemini');
   const [key, setKey] = useState('');
+  const keyProvider = key.trim() ? providerForKey(key) : provider;
+  const mismatch = key.trim() && keyProvider !== provider ? `This looks like ${PROVIDERS[keyProvider].company === 'Google' ? 'a' : 'an'} ${PROVIDERS[keyProvider].company} key.` : '';
+  const company = PROVIDERS[provider].company;
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -38,9 +54,10 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
 
   const saved = (res) => {
     const end = res?.hint ? ` (ending in ${res.hint})` : '';
+    const who = PROVIDERS[res?.provider] || PROVIDERS.gemini;
     onDone?.(res?.verified === false
-      ? `Key saved${end}, but Google couldn't be reached to check it. If new lessons fail, replace it from the account menu.`
-      : `Gemini key saved${end}.`);
+      ? `Key saved${end}, but ${who.company} couldn't be reached to check it. If new lessons fail, replace it from the account menu.`
+      : `${who.name} key saved${end}.`);
   };
 
   const save = async (e) => {
@@ -62,7 +79,7 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
     setError('');
     try {
       await api('/api/me/gemini-key', { method: 'DELETE' });
-      onDone?.('Gemini key removed from this account.');
+      onDone?.('API key removed from this account.');
     } catch (err) {
       setError(err.message || 'The key could not be removed.');
       setSaving(false);
@@ -100,7 +117,18 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
 
   const store = STORE[window.sciedu?.platform] || "your system's credential store";
   const getKey = (
-    <>Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a>.</>
+    <>Get a key at <a href={PROVIDERS[provider].url} target="_blank" rel="noreferrer">{PROVIDERS[provider].host}</a>.</>
+  );
+  const providerPicker = (
+    <fieldset className="desktop-key-providers">
+      <legend>AI provider</legend>
+      {Object.entries(PROVIDERS).map(([id, p]) => (
+        <label key={id}>
+          <input type="radio" name="key-provider" value={id} checked={provider === id} disabled={saving}
+            onChange={() => { setProvider(id); setError(''); }} /> {p.name}
+        </label>
+      ))}
+    </fieldset>
   );
   return (
     <aside className="desktop-key-card" data-reason={view} aria-labelledby="desktop-key-title">
@@ -119,20 +147,23 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
         </>
       ) : (
         <>
-          {view === 'rejected' && <p>Google no longer accepts your saved key. You can replace or remove it.</p>}
+          {view === 'rejected' && <p>{PROVIDERS[account?.keyProvider]?.company || 'Your provider'} no longer accepts your saved key. You can replace or remove it.</p>}
           {view === 'locked' && <p>Your saved key can't be opened here. Paste it again to keep using it.</p>}
           {view === 'unreadable' && <p>Your saved key couldn't be read. Paste it again or remove it.</p>}
           {view === 'manage' && account?.geminiMode && (
-            <p>Current mode: <strong>{account.geminiMode === 'checked' ? 'Checked' : 'Fast'}</strong>.</p>
+            <p>Current mode: <strong>{account.geminiMode === 'checked' ? 'Checked' : 'Fast'}</strong>
+              {PROVIDERS[account?.keyProvider] && <>, with your {PROVIDERS[account.keyProvider].name} key</>}.</p>
           )}
           {!mode ? (
             <>
-              {view !== 'choose' && <p><strong>Do you have a paid Gemini API key?</strong></p>}
-              <p><strong>Yes — Checked mode.</strong> A second AI pass double-checks quiz answers. Google Search
-                grounding uses web sources when available. Plan for about 90% longer waits; actual times vary, and
-                grounding isn't guaranteed when Google is busy or quota runs out.</p>
-              <p><strong>No — Fast mode.</strong> AI answers won't be grounded in Google Search, and quiz answers
-                won't get a second AI check. You can use a free Gemini key for generation.</p>
+              {view !== 'choose' && <p><strong>Do you have a paid AI API key?</strong></p>}
+              <p>&amp;.edu works with a key from Google Gemini, OpenAI (ChatGPT) or Anthropic (Claude).</p>
+              <p><strong>Yes — Checked mode.</strong> A second AI pass double-checks quiz answers, and fact checks
+                search the web (Google Search with Gemini, the provider's own web search with OpenAI and Anthropic).
+                Plan for about 90% longer waits; actual times vary, and search isn't guaranteed when the provider is
+                busy or quota runs out.</p>
+              <p><strong>No — Fast mode.</strong> AI answers won't be checked against web sources, and quiz answers
+                won't get a second AI check. A free Gemini key is enough for generation.</p>
               <div className="desktop-key-actions">
                 <button type="button" className="btn btn-sm btn-quiet" disabled={saving} onClick={() => choose('checked')}>Yes, I have a paid key</button>
                 <button type="button" className="btn btn-sm btn-primary" disabled={saving} onClick={() => choose('fast')}>No, use Fast mode</button>
@@ -140,29 +171,37 @@ export default function DesktopKeySetup({ reason = 'missing', account, onClose, 
             </>
           ) : (
             <form onSubmit={save}>
+              {providerPicker}
               {mode === 'checked' ? (
-                <p>Use a Gemini API key from a project with billing enabled. {canReuse && 'Leave the field blank to use your saved paid key.'} {getKey}</p>
+                <p>{provider === 'gemini' ? 'Use a Gemini API key from a project with billing enabled.' : `Use an ${company} API key with billing set up.`}
+                  {' '}{canReuse && 'Leave the field blank to use your saved paid key.'} {getKey}</p>
               ) : (
-                <p>Fast mode skips Google Search grounding and the second AI quiz check. Add a free key if you want
-                  Gemini generation. {canReuse ? 'Leave the field blank to keep your saved key.' : 'Without a key, the offline library still works. The admin can also use a supported tool through Connect AI.'} {getKey}</p>
+                <p>Fast mode skips web-search checks and the second AI quiz check. {provider === 'gemini' ? 'Add a free key if you want Gemini generation.' : `${company} keys are always paid.`}
+                  {' '}{canReuse ? 'Leave the field blank to keep your saved key.' : 'Without a key, the offline library still works. The admin can also use a supported tool through Connect AI.'} {getKey}</p>
               )}
               <input
                 className="input"
                 type="password"
                 autoComplete="off"
                 spellCheck={false}
-                placeholder={mode === 'fast' ? 'Free key (optional)' : canReuse ? 'New paid key (optional)' : 'Paste your paid key'}
-                aria-label="Gemini API key"
+                placeholder={mode === 'fast' ? (provider === 'gemini' ? 'Free key (optional)' : 'Key (optional)') : canReuse ? 'New paid key (optional)' : 'Paste your paid key'}
+                aria-label={`${PROVIDERS[provider].name} API key`}
+                aria-describedby={mismatch ? 'desktop-key-mismatch' : undefined}
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
                 disabled={saving}
               />
+              {mismatch && (
+                <p className="desktop-key-error" id="desktop-key-mismatch" role="status">
+                  {mismatch} <button type="button" className="btn btn-quiet btn-sm" onClick={() => setProvider(keyProvider)}>Use {PROVIDERS[keyProvider].name}</button>
+                </p>
+              )}
               <p className="desktop-key-note">
-                Your key is sent to Google to check it and stored encrypted on this computer, sealed
+                Your key is sent to {PROVIDERS[keyProvider].company} to check it and stored encrypted on this computer, sealed
                 with {account?.hasPassword ? 'your account password' : `a key in ${store}`}.
               </p>
               <div className="desktop-key-actions">
-                <button type="submit" className="btn btn-sm btn-primary" disabled={saving || (mode === 'checked' && !key.trim() && !canReuse)}>
+                <button type="submit" className="btn btn-sm btn-primary" disabled={saving || Boolean(mismatch) || (mode === 'checked' && !key.trim() && !canReuse)}>
                   {saving ? 'Saving…' : mode === 'fast' ? 'I understand — continue in Fast mode' : 'Use Checked mode'}
                 </button>
                 <button type="button" className="btn btn-sm btn-quiet" disabled={saving} onClick={() => choose(null)}>Back</button>

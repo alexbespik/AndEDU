@@ -83,13 +83,21 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 npm install
 
 echo 'GEMINI_API_KEY=your-key' > .env   # api_KEY also works
+# or an OpenAI (ChatGPT) or Anthropic (Claude) API key instead:
+# echo 'OPENAI_API_KEY=sk-...' > .env       echo 'ANTHROPIC_API_KEY=sk-ant-...' > .env
 
 scripts/start.sh   # backend on 127.0.0.1:8090, app on http://localhost:5173
 ```
 
 Sign in with a name, choose **New course**, add files and a goal.
 
-No Gemini key? Sign in with an AI account you already have instead (see the next section).
+Any one key works: Gemini, OpenAI or Anthropic. With more than one in `.env`, `SCIEDU_PROVIDER=gemini|openai|anthropic`
+picks one; `SCIEDU_OPENAI_MODELS` / `SCIEDU_ANTHROPIC_MODELS` replace the built-in model lists. In the desktop app each
+account pastes its own key, and the app tells the provider from the key. With OpenAI and Anthropic, fact checks use the
+provider's own web search instead of Google Search; everything else (lessons, quizzes, tutor, drawing checks, uploads)
+works the same.
+
+No API key? Sign in with an AI account you already have instead (see the next section).
 
 ## ChatGPT, Gemini, and Claude browser extension
 
